@@ -1,0 +1,13 @@
+{
+  "source": "https://hearthstone.blizzard.com/en-us/api/community/leaderboardsData",
+  "region": "AP",
+  "leaderboardId": "standard",
+  "seasonId": 158,
+  "observations": [
+    {"rank_limit": 100, "tracked": 100, "source_total": 11485, "requests": 6, "elapsed_seconds": 17.363, "started_utc": "2026-12-28T09:52:55.450+00:00", "finished_utc": "2026-12-28T09:53:12.813+00:00"},
+    {"rank_limit": 500, "tracked": 500, "source_total": 11486, "requests": 22, "elapsed_seconds": 39.365, "started_utc": "2026-12-28T09:54:33.466+00:00", "finished_utc": "2026-12-28T09:55:12.831+00:00"}
+  ],
+  "consistency": "boundary_checked_not_atomic",
+  "full_10000_live_benchmark": "not_run; 402 requests validated only with simulated data",
+  "environment": "development workspace; not GitHub Actions"
+}

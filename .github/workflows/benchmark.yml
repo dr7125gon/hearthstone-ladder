@@ -1,0 +1,41 @@
+name: Benchmark official leaderboard
+on:
+  push:
+    branches: [main]
+    paths: ["collector.py", ".github/workflows/benchmark.yml"]
+  workflow_dispatch:
+    inputs:
+      rank_limit:
+        description: How many ranks to read (start small; full scan only after checking)
+        required: true
+        type: choice
+        options:
+          - '100'
+          - '500'
+          - '1000'
+          - '10000'
+        default: '100'
+permissions:
+  contents: read
+concurrency:
+  group: ap-standard-ladder-capture
+  cancel-in-progress: false
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m unittest discover -s tests -v
+      - name: Measure bounded capture (test data only)
+        env:
+          RANK_LIMIT: ${{ inputs.rank_limit || '100' }}
+        run: time python collector.py collect --limit "$RANK_LIMIT" --output test-data
+      - uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-sqlite
+          path: test-data/
+          retention-days: 1

@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>亞服天梯觀測站</title><link rel="stylesheet" href="style.css"></head>
+<body>
+<main>
+  <header><div><div class="eyebrow">HEARTHSTONE · AP STANDARD</div><h1>亞服天梯觀測站</h1><p id="source">載入排行快照中…</p></div><button id="reload">重新載入</button></header>
+  <div id="notice" role="status" class="notice">等待資料載入</div>
+  <section class="toolbar" aria-label="分析設定">
+    <label>分析排名上限<input id="limit" type="number" value="100" min="1" max="10000" step="1"></label>
+    <button class="primary" id="apply">分析範圍</button>
+    <label>搜尋玩家<input id="search" type="search" placeholder="輸入名稱"></label>
+    <button id="watch-only" aria-pressed="false">僅顯示特記戰力</button>
+    <label class="import">匯入歷史快照 JSON<input id="import" type="file" accept=".json,application/json"></label>
+  </section>
+  <section class="metrics">
+    <div><span>快照時間</span><strong id="latest">—</strong></div><div><span>分析玩家</span><strong id="count">—</strong></div><div><span>近期活動跡象</span><strong id="active">—</strong></div><div><span>特記戰力</span><strong id="watched">0</strong></div>
+  </section>
+  <section class="panel" id="search-results" hidden><h2>全榜搜尋結果</h2><div id="matches"></div></section>
+  <section class="panel"><div class="heading"><h2>即時天梯</h2><div id="scope"></div></div><div class="scroll"><table><thead><tr><th>排名</th><th>玩家</th><th>活動狀態</th><th>近期變動證據</th><th>特記戰力</th></tr></thead><tbody id="rows"></tbody></table></div><div class="pagination"><button id="prev">上一頁</button><span id="page"></span><button id="next">下一頁</button></div></section>
+  <section class="panel" id="profile" hidden><h2 id="profile-title"></h2><div id="profile-data"></div></section>
+  <footer>僅使用暴雪官方 AP 標準排行榜。活動、方向與場數皆非實際對局紀錄，同名玩家無法可靠識別。本工具非暴雪官方產品。</footer>
+</main>
+<script src="analysis.js"></script><script src="app.js"></script>
+</body></html>
