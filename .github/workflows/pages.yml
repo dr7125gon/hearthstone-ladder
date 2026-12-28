@@ -1,6 +1,12 @@
 name: Publish ladder viewer
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'docs/**'
+      - 'prepare_pages.py'
+      - '.github/workflows/pages.yml'
   workflow_run:
     workflows: ["Capture AP Standard ladder"]
     types: [completed]
@@ -13,7 +19,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   publish:
-    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && vars.LADDER_CAPTURE_ENABLED != 'false' && vars.LADDER_PAGES_ENABLED == 'true')
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push' || (github.event.workflow_run.conclusion == 'success' && vars.LADDER_CAPTURE_ENABLED != 'false' && vars.LADDER_PAGES_ENABLED != 'false')
     runs-on: ubuntu-latest
     environment:
       name: github-pages
