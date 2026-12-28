@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from dataclasses import replace
 
-from collector import CaptureError, Page, Snapshot, collect, parse_page, save_snapshot, read_rows, prune_candidates
+from collector import SnapshotDrift, CaptureError, Page, Snapshot, collect, parse_page, save_snapshot, read_rows, prune_candidates
 
 
 def fake_data(page, total=51, season=158):
@@ -65,8 +65,23 @@ class Tests(unittest.TestCase):
         self.assertEqual(s.requests, 402)
 
     def test_mixed_update_rejected(self):
-        with self.assertRaises(CaptureError):
+        with self.assertRaises(SnapshotDrift):
             collect(FakeClient(change=True), 50)
+
+    def test_skip_drift_never_writes_archive(self):
+        from unittest.mock import patch
+        from collector import main
+        with patch("sys.argv", ["collector", "collect", "--github", "--prune", "--skip-drift"]), patch("collector.collect", side_effect=SnapshotDrift("boundary changed")), patch("collector.save_snapshot") as save:
+            main()
+            save.assert_not_called()
+
+    def test_hard_error_not_skipped(self):
+        from unittest.mock import patch
+        from collector import main
+        with patch("sys.argv", ["collector", "collect", "--github", "--prune", "--skip-drift"]), patch("collector.collect", side_effect=CaptureError("HTTP 429; stop")), patch("collector.save_snapshot") as save:
+            with self.assertRaises(CaptureError):
+                main()
+            save.assert_not_called()
 
     def test_missing_page_rejected(self):
         with self.assertRaises(CaptureError):

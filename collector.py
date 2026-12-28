@@ -35,6 +35,10 @@ class CaptureError(RuntimeError):
     pass
 
 
+class SnapshotDrift(CaptureError):
+    """Expected source movement during capture; discard and wait for next interval."""
+
+
 def utc_now():
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds")
 
@@ -159,7 +163,7 @@ def collect(client, limit: int, workers: int = 2) -> Snapshot:
         if p.season != first.season or p.seasons[:2] != first.seasons[:2]:
             raise CaptureError("Season changed during capture")
         if min(p.total, limit) != count:
-            raise CaptureError("Tracked population changed during capture")
+            raise SnapshotDrift("Tracked population changed during capture")
     # Maintain only a bounded number of outstanding requests.
     with cf.ThreadPoolExecutor(max_workers=workers) as pool:
         pending = {}
@@ -189,7 +193,7 @@ def collect(client, limit: int, workers: int = 2) -> Snapshot:
         check = client.get(i, first.season, limit)
         validate(check)
         if check.rows != pages[i].rows:
-            raise CaptureError(f"Page {i} changed during capture; discard mixed snapshot")
+            raise SnapshotDrift(f"Page {i} changed during capture; discard mixed snapshot")
     rows = tuple(row for i in range(1, n_pages + 1) for row in pages[i].rows)
     if tuple(r for r, _ in rows) != tuple(range(1, count + 1)):
         raise CaptureError("Missing/noncontiguous final ranks")
@@ -279,6 +283,7 @@ def main():
     run.add_argument("--output", type=Path, default=Path("data"))
     run.add_argument("--github", action="store_true")
     run.add_argument("--prune", action="store_true")
+    run.add_argument("--skip-drift", action="store_true", help="Discard a moving leaderboard without pausing the next scheduled capture")
     show = sub.add_parser("show")
     show.add_argument("database", type=Path)
     show.add_argument("--started")
@@ -294,7 +299,17 @@ def main():
     if args.prune and not args.github:
         p.error("--prune is available with --github only")
     client = Client(args.rps, budget=args.budget)
-    snap = collect(client, args.limit, args.workers)
+    try:
+        snap = collect(client, args.limit, args.workers)
+    except SnapshotDrift as exc:
+        if not args.skip_drift:
+            raise
+        message = f"Snapshot skipped (leaderboard changed during collection): {exc}. No archive was written; retry at the next scheduled interval."
+        print(message)
+        if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
+            with open(summary, "a", encoding="utf-8") as out:
+                out.write("### Snapshot skipped — source changed\n\n" + message + "\n")
+        return
     key = f"season/{snap.season}/{snap.day}.sqlite"
     path = args.output / key
     from github_store import GitHubStore

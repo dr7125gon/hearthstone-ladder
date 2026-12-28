@@ -38,4 +38,4 @@ jobs:
         run: python schedule_guard.py
       - name: Collect valid snapshot and retain current/previous seasons
         if: steps.guard.outcome == 'skipped' || steps.guard.outputs.collect == 'true'
-        run: python collector.py collect --github --prune
+        run: python collector.py collect --github --prune --skip-drift

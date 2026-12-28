@@ -36,9 +36,9 @@ def main():
         return g.request("GET", f"{g.base}/actions/runs/{rid}/jobs?per_page=50")["jobs"]
     step = latest_collection(runs, jobs_for, os.environ["GITHUB_RUN_ID"])
     if not step or step.get("conclusion") != "success":
-        raise RuntimeError("Automatic capture paused: latest completed collection failed or no verified collection. Inspect logs and retry manually.")
+        raise RuntimeError("Automatic capture paused: latest completed collection failed or no safe collection. Inspect logs and retry manually.")
     collect = not too_recent(step, datetime.now(timezone.utc))
-    print("Previous collection verified; " + ("automatic capture permitted" if collect else "recent capture, skip duplicate"))
+    print("Previous collection completed safely; " + ("automatic capture permitted" if collect else "recent capture, skip duplicate"))
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
         out.write(f"collect={str(collect).lower()}\n")
 
