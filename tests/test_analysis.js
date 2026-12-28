@@ -27,3 +27,47 @@ assert.equal(A.status(r.get(3),Date.parse("2026-12-28T00:11:00Z")),"活躍中");
 assert.equal(A.status(r.get(3),Date.parse("2026-12-28T00:21:00Z")),"疑似活躍");
 assert.equal(A.status(r.get(3),Date.parse("2026-12-28T00:41:00Z")),"未偵測");
 console.log("720 permutations + ambiguous identity, time gaps and status tests passed");
+
+// High-ranked player changes name to one already in use at a distant rank.
+const stable=Array.from({length:1200},(_,i)=>i);
+const renamed=stable.slice();renamed[4]=1000;
+const m=A.link(stable,renamed);
+assert.equal(m.forward.get(4),4);assert.equal(m.forward.get(1000),1000);
+assert.equal(m.aliases.has(4),true);
+const snap=(ranks,i)=>({start:new Date(Date.UTC(2026,11,28,0,i*5)).toISOString(),end:new Date(Date.UTC(2026,11,28,0,i*5+1)).toISOString(),ranks});
+let fixture={snapshots:[snap(stable,0),snap(renamed,1),snap(stable,2)]};
+let t=A.buildTracks(fixture);
+assert.equal(t.rows[0][4],t.rows[1][4]);assert.equal(t.rows[1][4],t.rows[2][4]);assert.notEqual(t.rows[2][4],t.rows[2][1000]);
+let observations=A.analyzeTracks(fixture,t,new Set([t.rows[2][4],t.rows[2][1000]]));
+assert.deepEqual(observations.get(t.rows[2][4]).rankHistory.map(h=>h.rank),[5,5,5]);
+assert.equal(observations.get(t.rows[2][4]).count,0);
+assert.equal(observations.get(t.rows[2][4]).observations,0);
+assert.equal(observations.get(t.rows[2][1000]).observations,2);
+const labels=stable.map(i=>"P"+i);
+fixture={snapshots:[snap(stable,0),snap(renamed,1)]};t=A.buildTracks(fixture);
+assert.equal(A.resolveWatch({name:"P4",rank:5,season:158},t,labels,158).rank,5);
+assert.equal(A.resolveWatch({name:"P1000",rank:1001,season:158},t,labels,158).rank,1001);
+assert.equal(A.resolveWatch({name:"P1000",rank:5,season:158},t,labels,158).rank,5);
+// Another high-ranked player with an identical name can be selected independently.
+const duplicates=stable.slice();duplicates[4]=duplicates[7];
+t=A.buildTracks({snapshots:[snap(duplicates,0),snap(duplicates,1)]});
+assert.notEqual(t.rows[1][4],t.rows[1][7]);
+assert.equal(A.resolveWatch({name:"P7",rank:5,season:158},t,labels,158).rank,5);
+assert.equal(A.resolveWatch({name:"P7",rank:8,season:158},t,labels,158).rank,8);
+// A distant identical name replacing a disappeared player must not inherit its identity.
+const missing=stable.slice();missing[4]=1200;missing[1000]=4;
+const lost=A.link(stable,missing,false);
+assert.equal(lost.forward.has(4),false);
+assert.equal(A.link(stable,renamed,false).forward.has(4),false);
+// Rank one alias can use two stable lower neighbors.
+const first=stable.slice();first[0]=1000;
+assert.equal(A.link(stable,first).forward.get(0),0);
+assert.equal(A.link(stable,first).aliases.has(0),true);
+// No evidence on an alias interval; retain ordinary activity detection.
+const moved=stable.slice();moved.splice(4,1);moved.splice(0,0,4);
+fixture={snapshots:[snap(stable,0),snap(moved,1)]};t=A.buildTracks(fixture);
+observations=A.analyzeTracks(fixture,t,new Set([t.rows[1][0]]));
+assert.equal(observations.get(t.rows[1][0]).count,1);
+// Unresolved ties remain unlinked rather than guessing.
+assert.equal(A.link([1,9,1],[8,1,8],false).back.has(1),false);
+console.log("Rank-local identity, old ID/revert, independent watches, missing identities and activity tests passed");
