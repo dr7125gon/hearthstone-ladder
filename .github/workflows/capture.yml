@@ -6,6 +6,11 @@ on:
   schedule:
     - cron: '3,8,13,18,23,28,33,38,43,48,53,58 * * * *'
   workflow_dispatch:
+    inputs:
+      automatic:
+        description: 'External scheduler (enforces automatic capture safeguards)'
+        type: boolean
+        default: false
 permissions:
   contents: write
   actions: read
@@ -15,7 +20,7 @@ concurrency:
 jobs:
   capture:
     # Initial full capture verified; explicitly set LADDER_CAPTURE_ENABLED=false to pause.
-    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch' || vars.LADDER_CAPTURE_ENABLED != 'false'
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.automatic) || vars.LADDER_CAPTURE_ENABLED != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 8
     env:
@@ -27,8 +32,10 @@ jobs:
           python-version: '3.12'
       - name: Test
         run: python -m unittest discover -s tests -v
-      - name: Stop scheduled collections after a failed capture
-        if: github.event_name == 'schedule'
+      - name: Guard automatic collection
+        id: guard
+        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.automatic)
         run: python schedule_guard.py
       - name: Collect valid snapshot and retain current/previous seasons
+        if: steps.guard.outcome == 'skipped' || steps.guard.outputs.collect == 'true'
         run: python collector.py collect --github --prune

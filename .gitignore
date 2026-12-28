@@ -5,3 +5,7 @@ __pycache__/
 .env
 dist/
 benchmark-500/
+
+# Never commit scheduler credentials
+.dev.vars*
+.env*
