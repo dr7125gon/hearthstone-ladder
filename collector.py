@@ -164,36 +164,51 @@ def collect(client, limit: int, workers: int = 2) -> Snapshot:
             raise CaptureError("Season changed during capture")
         if min(p.total, limit) != count:
             raise SnapshotDrift("Tracked population changed during capture")
-    # Maintain only a bounded number of outstanding requests.
-    with cf.ThreadPoolExecutor(max_workers=workers) as pool:
-        pending = {}
-        next_page = 2
-        def fill():
-            nonlocal next_page
-            while len(pending) < workers and next_page <= n_pages:
-                pending[pool.submit(client.get, next_page, first.season, limit)] = next_page
-                next_page += 1
-        fill()
-        try:
-            while pending:
-                done, _ = cf.wait(pending, return_when=cf.FIRST_COMPLETED)
-                for future in done:
-                    page = pending.pop(future)
-                    value = future.result()
-                    validate(value)
-                    pages[page] = value
-                fill()
-        except BaseException:
-            client.cancelled.set()
-            for f in pending:
-                f.cancel()
-            raise
-    # Boundary rechecks catch some, but not all, non-atomic page updates.
-    for i in sorted({1, n_pages}):
+    def check_boundary(i):
         check = client.get(i, first.season, limit)
         validate(check)
         if check.rows != pages[i].rows:
             raise SnapshotDrift(f"Page {i} changed during capture; discard mixed snapshot")
+
+    # Drain each batch before checking the first page again. Detect drift
+    # earlier without increasing request rate or concurrent requests.
+    with cf.ThreadPoolExecutor(max_workers=workers) as pool:
+        pending = {}
+        next_page = 2
+        for batch_end in range(100, n_pages + 100, 100):
+            batch_end = min(batch_end, n_pages)
+            def fill():
+                nonlocal next_page
+                while len(pending) < workers and next_page <= batch_end:
+                    pending[pool.submit(client.get, next_page, first.season, limit)] = next_page
+                    next_page += 1
+            fill()
+            try:
+                while pending:
+                    done, _ = cf.wait(pending, return_when=cf.FIRST_COMPLETED)
+                    # Resolve completed requests before checking drift, so
+                    # an HTTP denial in the same batch is not retried.
+                    completed = [(pending.pop(f), f.result()) for f in done]
+                    for page, value in completed:
+                        validate(value)
+                        pages[page] = value
+                    fill()
+                if batch_end < n_pages:
+                    check_boundary(1)
+            except SnapshotDrift:
+                # Let already-issued requests finish and surface hard errors
+                # before deciding that a clean retry is safe.
+                for f in pending:
+                    f.result()
+                raise
+            except BaseException:
+                client.cancelled.set()
+                for f in pending:
+                    f.cancel()
+                raise
+    # Boundary rechecks catch some, but not all, non-atomic page updates.
+    for i in sorted({1, n_pages}):
+        check_boundary(i)
     rows = tuple(row for i in range(1, n_pages + 1) for row in pages[i].rows)
     if tuple(r for r, _ in rows) != tuple(range(1, count + 1)):
         raise CaptureError("Missing/noncontiguous final ranks")
@@ -284,6 +299,7 @@ def main():
     run.add_argument("--github", action="store_true")
     run.add_argument("--prune", action="store_true")
     run.add_argument("--skip-drift", action="store_true", help="Discard a moving leaderboard without pausing the next scheduled capture")
+    run.add_argument("--drift-retries", type=int, choices=(0, 1), default=0, help="Retry a discarded mixed snapshot once with a fresh collection")
     show = sub.add_parser("show")
     show.add_argument("database", type=Path)
     show.add_argument("--started")
@@ -298,18 +314,26 @@ def main():
         p.error("GitHub production requires full 10000 limit; test locally")
     if args.prune and not args.github:
         p.error("--prune is available with --github only")
-    client = Client(args.rps, budget=args.budget)
-    try:
-        snap = collect(client, args.limit, args.workers)
-    except SnapshotDrift as exc:
-        if not args.skip_drift:
-            raise
-        message = f"Snapshot skipped (leaderboard changed during collection): {exc}. No archive was written; retry at the next scheduled interval."
-        print(message)
-        if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
-            with open(summary, "a", encoding="utf-8") as out:
-                out.write("### Snapshot skipped — source changed\n\n" + message + "\n")
-        return
+    for attempt in range(args.drift_retries + 1):
+        client = Client(args.rps, budget=args.budget)
+        try:
+            snap = collect(client, args.limit, args.workers)
+            break
+        except SnapshotDrift as exc:
+            if attempt < args.drift_retries:
+                print(f"Snapshot attempt {attempt + 1} discarded: {exc}. Retrying from page 1.", flush=True)
+                time.sleep(1)
+                continue
+            if not args.skip_drift:
+                raise
+            message = (f"Snapshot skipped after {attempt + 1} attempt(s): {exc}. "
+                       "No archive was written; previous valid snapshots retained. "
+                       "Retry at the next scheduled interval.")
+            print(message)
+            if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
+                with open(summary, "a", encoding="utf-8") as out:
+                    out.write("### Snapshot skipped — source changed\n\n" + message + "\n")
+            return
     key = f"season/{snap.season}/{snap.day}.sqlite"
     path = args.output / key
     from github_store import GitHubStore

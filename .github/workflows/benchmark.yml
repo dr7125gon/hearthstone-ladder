@@ -1,8 +1,5 @@
 name: Benchmark official leaderboard
 on:
-  push:
-    branches: [main]
-    paths: ["collector.py", ".github/workflows/benchmark.yml"]
   workflow_dispatch:
     inputs:
       rank_limit:

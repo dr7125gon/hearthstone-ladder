@@ -62,25 +62,45 @@ class Tests(unittest.TestCase):
         s = collect(FakeClient(total=11485), 10000)
         self.assertEqual(len(s.names), 10000)
         self.assertEqual(s.names[-1], "P10000")
-        self.assertEqual(s.requests, 402)
+        self.assertEqual(s.requests, 405)
 
     def test_mixed_update_rejected(self):
         with self.assertRaises(SnapshotDrift):
             collect(FakeClient(change=True), 50)
 
+    def test_early_drift_stops_before_full_scan(self):
+        c = FakeClient(change=True, total=11485)
+        with self.assertRaises(SnapshotDrift):
+            collect(c, 10000)
+        self.assertEqual(c.requests, 101)
+
+    def test_retry_uses_fresh_client_and_only_saves_success(self):
+        from unittest.mock import patch
+        from collector import main
+        snap = collect(FakeClient(), 50)
+        with patch("sys.argv", ["collector", "collect", "--limit", "50", "--drift-retries", "1"]), patch("collector.collect", side_effect=[SnapshotDrift("boundary changed"), snap]) as capture, patch("collector.time.sleep"), patch("collector.save_snapshot") as save:
+            main()
+            self.assertEqual(capture.call_count, 2)
+            self.assertIsNot(capture.call_args_list[0].args[0], capture.call_args_list[1].args[0])
+            save.assert_called_once()
+            self.assertIs(save.call_args.args[1], snap)
+
     def test_skip_drift_never_writes_archive(self):
         from unittest.mock import patch
         from collector import main
-        with patch("sys.argv", ["collector", "collect", "--github", "--prune", "--skip-drift"]), patch("collector.collect", side_effect=SnapshotDrift("boundary changed")), patch("collector.save_snapshot") as save:
+        with patch("sys.argv", ["collector", "collect", "--github", "--prune", "--skip-drift", "--drift-retries", "1"]), patch("collector.collect", side_effect=SnapshotDrift("boundary changed")) as capture, patch("collector.time.sleep"), patch("collector.save_snapshot") as save, patch("github_store.GitHubStore") as remote:
             main()
+            self.assertEqual(capture.call_count, 2)
             save.assert_not_called()
+            remote.assert_not_called()
 
     def test_hard_error_not_skipped(self):
         from unittest.mock import patch
         from collector import main
-        with patch("sys.argv", ["collector", "collect", "--github", "--prune", "--skip-drift"]), patch("collector.collect", side_effect=CaptureError("HTTP 429; stop")), patch("collector.save_snapshot") as save:
+        with patch("sys.argv", ["collector", "collect", "--github", "--prune", "--skip-drift", "--drift-retries", "1"]), patch("collector.collect", side_effect=CaptureError("HTTP 429; stop")) as capture, patch("collector.save_snapshot") as save:
             with self.assertRaises(CaptureError):
                 main()
+            self.assertEqual(capture.call_count, 1)
             save.assert_not_called()
 
     def test_missing_page_rejected(self):
