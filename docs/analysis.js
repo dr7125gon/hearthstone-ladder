@@ -25,7 +25,7 @@ function analyze(data,selected){
  }
  return out;
 }
-function status(record,reference){if(!record||!record.observations)return "未知";if(!record.last)return "未偵測";const minutes=(reference-Date.parse(record.last))/60000;return minutes<=10?"活躍中":minutes<=30?"疑似活躍":"未偵測"}
+function status(record,reference){if(!record||!record.observations)return "未知";if(!record.last)return "未偵測";const minutes=(reference-Date.parse(record.last))/60000;return minutes<=30?"活躍中":minutes<=60?"疑似活躍":"未偵測"}
 // Rank proximity is deliberately conservative; no account identifier is exposed by Blizzard.
 function nearby(a,b){return Math.abs(a-b)<=Math.min(200,Math.max(20,Math.ceil(Math.min(a,b)*0.1)))}
 function positions(values){const m=new Map();values.forEach((id,i)=>{if(!m.has(id))m.set(id,[]);m.get(id).push(i)});return m}
