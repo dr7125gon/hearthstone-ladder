@@ -111,6 +111,15 @@ function rankChanges(data,tracks,minutes){
  for(const p of tracks.latest)if(earlier.has(p.id))changes.set(p.id,earlier.get(p.id)-p.rank);
  return {changes,baseline:{from:snaps[index].end,to:snaps[last].end,minutes:(end-Date.parse(snaps[index].end))/60000}};
 }
-const api={uniqRanks,compare,analyze,status,nearby,link,buildTracks,analyzeTracks,resolveWatch,rankChanges};
+// Only observed rank changes; initial rank and rename-only rows are not changes.
+function rankChangeHistory(history){
+ const changes=[];
+ for(let i=1;i<history.length;i++){
+  const previous=history[i-1],current=history[i];
+  if(previous.rank!==current.rank)changes.push({...current,fromRank:previous.rank});
+ }
+ return changes;
+}
+const api={rankChangeHistory,uniqRanks,compare,analyze,status,nearby,link,buildTracks,analyzeTracks,resolveWatch,rankChanges};
 if(typeof module!=="undefined"&&module.exports)module.exports=api;else root.LadderAnalysis=api;
 })(typeof window!=="undefined"?window:globalThis);

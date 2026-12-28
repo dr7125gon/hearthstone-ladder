@@ -48,11 +48,14 @@ function showProfile(id){
  const summary=node("div",undefined,"profile-grid");
  const metrics=[["目前排名","#"+p.rank],["活動狀態",getStatus(id,v)],["近期活動次數",v?.observations?String(v.count):"—"],["最近偵測",v?.last?time(v.last):"—"],["近 "+rankMinutes+" 分鐘排名變化",deltaLabel(id)]];
  for(const [label,value] of metrics){const item=node("div",undefined,"profile-stat");item.append(node("span",label),node("strong",value));summary.append(item)}
- box.append(summary);if(rankDelta.baseline)box.append(node("p","排名比較： "+time(rankDelta.baseline.from)+" → "+time(rankDelta.baseline.to),"profile-rank-baseline"));
+ box.append(summary);
  const actions=node("div",undefined,"profile-actions"),watchButton=node("button",watched.has(id)?"★ 移除特記戰力":"☆ 加入特記戰力","profile-watch");watchButton.onclick=()=>{toggle(id);$("profile-data").querySelector(".profile-watch")?.focus({preventScroll:true})};actions.append(watchButton);box.append(actions);
- const heading=node("h3","排名歷史"),hist=node("div",undefined,"profile-history"),table=node("table"),thead=node("thead"),tr=node("tr");
- for(const label of ["快照時間","排名","顯示名稱"]){const th=node("th",label);th.scope="col";tr.append(th)}thead.append(tr);table.append(thead);const tbody=node("tbody");
- for(const h of (v?.rankHistory||[]).slice().reverse()){const row=node("tr");row.append(node("td",time(h.at)),node("td","#"+h.rank),node("td",names[h.name]));tbody.append(row)}table.append(tbody);hist.append(table);box.append(heading,hist);
+ const heading=node("h3","排名變動紀錄"),hist=node("div",undefined,"profile-history"),table=node("table"),thead=node("thead"),tr=node("tr");
+ for(const label of ["變動時間","排名變化","顯示名稱"]){const th=node("th",label);th.scope="col";tr.append(th)}thead.append(tr);table.append(thead);const tbody=node("tbody");
+ const changes=A.rankChangeHistory(v?.rankHistory||[]);
+ for(const h of changes.reverse()){const row=node("tr");row.append(node("td",time(h.at)),node("td","#"+h.fromRank+" → #"+h.rank),node("td",names[h.name]));tbody.append(row)}
+ if(!changes.length){const row=node("tr"),empty=node("td","尚未偵測到排名變動");empty.colSpan=3;row.append(empty);tbody.append(row)}
+ table.append(tbody);hist.append(table);box.append(heading,node("p","時間為觀測到排名變動的時間，非實際對局時間。","profile-rank-baseline"),hist);
  if(opening){dialog.showModal();box.scrollTop=0;$("profile-close").focus({preventScroll:true})}
 }
 $("profile-close").onclick=()=>$("profile").close();

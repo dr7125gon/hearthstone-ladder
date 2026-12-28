@@ -92,3 +92,20 @@ rd=A.rankChanges(jitter,A.buildTracks(jitter),5);
 assert.equal(rd.baseline.minutes,6);
 assert.equal(A.rankChanges(jitter,A.buildTracks(jitter),10).baseline,null);
 console.log("Net rank changes, missing endpoints, newly entered player, and actual interval tests passed");
+
+// Personal history displays only observed rank changes; no initial snapshot,
+// no repeated identical rank and no rank-stationary rename.
+const history=[
+ {at:"00:00",rank:10,name:1},
+ {at:"00:05",rank:10,name:2},
+ {at:"00:10",rank:8,name:2},
+ {at:"00:15",rank:8,name:2},
+ {at:"00:25",rank:9,name:2}
+];
+assert.deepEqual(A.rankChangeHistory(history),[
+ {at:"00:10",rank:8,name:2,fromRank:10},
+ {at:"00:25",rank:9,name:2,fromRank:8}
+]);
+assert.deepEqual(A.rankChangeHistory(history.slice(0,2)),[]);
+assert.deepEqual(A.rankChangeHistory([]),[]);
+console.log("Personal rank movement history tests passed");
