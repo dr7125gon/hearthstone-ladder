@@ -8,13 +8,14 @@ on:
   workflow_dispatch:
 permissions:
   contents: write
+  actions: read
 concurrency:
   group: ap-standard-ladder-capture
   cancel-in-progress: false
 jobs:
   capture:
-    # Do not send production requests before the manual benchmark passes.
-    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch' || vars.LADDER_CAPTURE_ENABLED == 'true'
+    # Initial full capture verified; explicitly set LADDER_CAPTURE_ENABLED=false to pause.
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch' || vars.LADDER_CAPTURE_ENABLED != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 8
     env:
@@ -26,5 +27,8 @@ jobs:
           python-version: '3.12'
       - name: Test
         run: python -m unittest discover -s tests -v
+      - name: Stop scheduled collections after a failed capture
+        if: github.event_name == 'schedule'
+        run: python schedule_guard.py
       - name: Collect valid snapshot and retain current/previous seasons
         run: python collector.py collect --github --prune

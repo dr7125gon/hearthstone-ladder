@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   publish:
-    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && vars.LADDER_CAPTURE_ENABLED == 'true' && vars.LADDER_PAGES_ENABLED == 'true')
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && vars.LADDER_CAPTURE_ENABLED != 'false' && vars.LADDER_PAGES_ENABLED == 'true')
     runs-on: ubuntu-latest
     environment:
       name: github-pages

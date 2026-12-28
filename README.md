@@ -24,11 +24,11 @@ python collector.py show examples/sample_ap_standard_s158_top500.sqlite
 2. Actions → Benchmark official leaderboard → Run workflow。先測 100、500、1000 名，評估時間及來源限制，再測 10000 名。此測試不需要設定秘密，成功才保存一天的測試 artifact。
 3. 正式擷取要先確認符合 Blizzard 及 GitHub 使用條款，並確認全榜能在目標時間內穩定抓取。如果遇到 403/429 或資料不一致就停止該輪；頻繁遭拒時停止排程、降低頻率或與資料來源確認許可。
 4. Actions → Capture AP Standard ladder → Run workflow。成功後會自動建立賽季 GitHub Release，並上傳完整、已通過校驗的當日 SQLite。
-5. 只有在 benchmark 及手動正式擷取驗證成功後，在 Settings → Secrets and variables → Actions → Variables 新增 `LADDER_CAPTURE_ENABLED=true`，才會啟用真正的每五分鐘自動擷取。排程為每小時 02、07、12…57 分（GitHub 可能延遲、跳過，非精準時鐘）。移除此 variable 即可停止排程工作的資料請求。
+5. 本專案首次完整快照已驗證，正式排程預設啟用。於 Settings → Secrets and variables → Actions → Variables 設定 `LADDER_CAPTURE_ENABLED=false` 可暫停。排程為每小時 02、07、12…57 分（GitHub 可能延遲、跳過，非精準時鐘）。如果需停用排程，請將此 variable 設為 false；移除 variable 會恢復預設啟用。
 
 不需個人 token、R2、額外帳號或伺服器。Actions 使用該 repo 的自動 GITHUB_TOKEN（contents: write）。
 GitHub 若不允許 workflow 寫入 releases、強制 immutable releases、或服務限制頻繁替換資產，須改用其他持久儲存方式。
-預設未啟用正式排程。注意公開 repo 會公開 Releases 的玩家顯示名及歷史快照。
+正式排程啟用，但若最近一筆實際擷取失敗或無法確認成功會停送官方請求，須排除問題後手動執行一次成功才恢復。注意公開 repo 會公開 Releases 的玩家顯示名及歷史快照。
 
 ## 資料庫及保留規則
 - GitHub Release tag：`ladder-data-s158`（賽季數字隨官方變更）。
@@ -61,11 +61,13 @@ docs/ 已有原始快照閱覽介面，預設前 100 名，可調整到 10,000 �
 目前打開一份明確標註的 2026-12-28 前 500 名實測樣本，在正式資料之前不宣稱即時。
 
 開啟 Settings → Pages → Source 請選 **GitHub Actions**，手動執行 Publish ladder viewer。
-確認成功後可新增 repository variable LADDER_PAGES_ENABLED=true，配合 LADDER_CAPTURE_ENABLED=true，
+確認成功後可新增 repository variable LADDER_PAGES_ENABLED=true（擷取未被停用時），
 每次完整快照成功後更新網站。網站只發布最近 24 份完整快照（約兩小時），不把長期資料塞進 Pages。
 兩日內若有跨午夜資料會自動合併最近快照；只分析同賽季資料。
 歷史日檔仍保存在 Releases；可下載 SQLite 後使用
 `python export_web.py <檔案> --limit 288 --output history.json`，
 匯入網站可重算歷史。日後可改善歷史日期查詢體驗；尚未做日期直接瀏覽或自動載入整月。
 
-GitHub runner 首次 100 名 benchmark 已成功：2026-12-28 18:08 台北時間，6 次請求約 3.82 秒；仍須驗證 1000 與 10000 名快照。
+GitHub runner 首次 100 名 benchmark 已成功：2026-12-28 18:08 台北時間，6 次請求約 3.82 秒；1000 名測試隨後成功，耗時 21.52 秒；第一次 10000 名正式擷取成功，402 次請求，UTC 2026-12-28 10:10:47 至 10:14:46，239.15 秒，賽季 158 release SQLite 409600 bytes，上傳讀回驗證成功。
+
+本機模擬每日 288 份完整快照（1 萬名、固定名字）測試：局部交換 4.70 MB/日，完全打亂 7.82 MB/日。60 日約 282–469 MB，實際取決於動態名單及變動。
