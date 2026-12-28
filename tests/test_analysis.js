@@ -71,3 +71,24 @@ assert.equal(observations.get(t.rows[1][0]).count,1);
 // Unresolved ties remain unlinked rather than guessing.
 assert.equal(A.link([1,9,1],[8,1,8],false).back.has(1),false);
 console.log("Rank-local identity, old ID/revert, independent watches, missing identities and activity tests passed");
+// Rank-change window compares actual endpoint ranks, with no invented missing snapshots.
+const rankFixture={snapshots:[
+ snap([0,1,2,3],0),
+ snap([0,1,2,3],1),
+ snap([0,2,1,4],3)
+]};
+let rt=A.buildTracks(rankFixture),rd=A.rankChanges(rankFixture,rt,20);
+assert.equal(rd.baseline,null);
+rd=A.rankChanges(rankFixture,rt,10);
+assert.equal(rd.baseline.minutes,10);
+assert.equal(rd.changes.get(rt.latest[1].id),1);
+assert.equal(rd.changes.get(rt.latest[2].id),-1);
+assert.equal(rd.changes.get(rt.latest[0].id),0);
+assert.equal(rd.changes.has(rt.latest[3].id),false);
+assert.equal(A.rankChanges(rankFixture,rt,5).baseline,null);
+const jitter={snapshots:[snap([0,1,2],0),snap([1,0,2],1)]};
+jitter.snapshots[1].end="2026-12-28T00:07:00Z";
+rd=A.rankChanges(jitter,A.buildTracks(jitter),5);
+assert.equal(rd.baseline.minutes,6);
+assert.equal(A.rankChanges(jitter,A.buildTracks(jitter),10).baseline,null);
+console.log("Net rank changes, missing endpoints, newly entered player, and actual interval tests passed");

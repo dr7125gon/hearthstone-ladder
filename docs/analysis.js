@@ -95,6 +95,22 @@ function resolveWatch(entry,tracks,names,season){
  options.sort((a,b)=>a.d-b.d);
  return options.length&&(!options[1]||options[0].d!==options[1].d)?options[0].p:null;
 }
-const api={uniqRanks,compare,analyze,status,nearby,link,buildTracks,analyzeTracks,resolveWatch};
+// Net observed rank change, not a game/activity inference. Use the nearest earlier
+// capture within half a five-minute interval; never substitute a distant snapshot.
+function rankChanges(data,tracks,minutes){
+ const snaps=data.snapshots,last=snaps.length-1,end=Date.parse(snaps[last].end),target=end-minutes*60000;
+ let index=-1,distance=Infinity;
+ for(let i=0;i<last;i++){
+  const at=Date.parse(snaps[i].end);
+  if(!Number.isFinite(at)||at>=end)continue;
+  const error=Math.abs(at-target);
+  if(error<distance||(error===distance&&at<Date.parse(snaps[index]?.end))){index=i;distance=error}
+ }
+ if(index<0||distance>150000)return {changes:new Map(),baseline:null};
+ const earlier=new Map(tracks.rows[index].map((id,i)=>[id,i+1])),changes=new Map();
+ for(const p of tracks.latest)if(earlier.has(p.id))changes.set(p.id,earlier.get(p.id)-p.rank);
+ return {changes,baseline:{from:snaps[index].end,to:snaps[last].end,minutes:(end-Date.parse(snaps[index].end))/60000}};
+}
+const api={uniqRanks,compare,analyze,status,nearby,link,buildTracks,analyzeTracks,resolveWatch,rankChanges};
 if(typeof module!=="undefined"&&module.exports)module.exports=api;else root.LadderAnalysis=api;
 })(typeof window!=="undefined"?window:globalThis);
