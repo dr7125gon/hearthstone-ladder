@@ -1,5 +1,8 @@
 name: Capture AP Standard ladder
 on:
+  push:
+    branches: [main]
+    paths: ['bootstrap-archive.once']
   schedule:
     - cron: '2-59/5 * * * *'
   workflow_dispatch:
@@ -11,7 +14,7 @@ concurrency:
 jobs:
   capture:
     # Do not send production requests before the manual benchmark passes.
-    if: github.event_name == 'workflow_dispatch' || vars.LADDER_CAPTURE_ENABLED == 'true'
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch' || vars.LADDER_CAPTURE_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 8
     env:
