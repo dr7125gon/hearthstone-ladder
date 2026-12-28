@@ -8,7 +8,8 @@ function time(t){return new Intl.DateTimeFormat("zh-TW",{timeZone:"Asia/Taipei",
 function validate(d){if(d.format!==1||d.region!=="AP"||d.mode!=="standard"||!Array.isArray(d.names)||!Array.isArray(d.snapshots)||!d.snapshots.length||d.names.some(x=>typeof x!=="string"))throw Error("不支援的快照格式");for(const s of d.snapshots){if(!Array.isArray(s.ranks)||s.ranks.length>10000||!Number.isFinite(Date.parse(s.start))||!Number.isFinite(Date.parse(s.end))||s.ranks.some(x=>!Number.isInteger(x)||x<0||x>=d.names.length))throw Error("快照內容無效")}return d}
 function install(d,imported=false){data=validate(d);names=d.names;tracks=A.buildTracks(d);byId=new Map(tracks.latest.map(p=>[p.id,p]));rankDelta=A.rankChanges(d,tracks,rankMinutes);page=1;profileId=null;if($("profile").open)$("profile").close();calculate(!imported&&!d.sample)}
 function resolve(refresh=false){watched=new Map();watch.forEach((w,i)=>{const p=A.resolveWatch(w,tracks,names,data.season);if(!p||watched.has(p.id))return;watched.set(p.id,i);if(refresh){w.name=names[p.name];w.rank=p.rank;w.season=data.season}});if(refresh)persist()}
-function getStatus(id,record=analysis.get(id)){if(!data||!byId.has(id))return "未知";if(!data.sample&&Date.now()-Date.parse(data.snapshots.at(-1).end)>20*60000)return "資料過舊";return A.status(record,data.sample?Date.parse(data.snapshots.at(-1).end):Date.now())}
+function staleNotice(){if(!data||data.sample)return "";const age=Math.floor((Date.now()-Date.parse(data.snapshots.at(-1).end))/60000);return age>=20?"資料過舊：距最新快照已 "+age+" 分鐘，活動狀態僅供參考。":""}
+function getStatus(id,record=analysis.get(id)){if(!data||!byId.has(id))return "未知";return A.status(record,data.sample?Date.parse(data.snapshots.at(-1).end):Date.now())}
 function calculate(refresh=false){if(!data)return;resolve(refresh);topScope=new Set(tracks.latest.slice(0,limit).map(p=>p.id));selected=new Set(topScope);for(const id of watched.keys())selected.add(id);analysis=A.analyzeTracks(data,tracks,selected);render()}
 function toggle(id){const p=byId.get(id);if(!p)return;if(watched.has(id))watch.splice(watched.get(id),1);else watch.push({name:names[p.name],rank:p.rank,season:data.season});persist();calculate()}
 function star(id){const on=watched.has(id),b=node("button",on?"★":"☆","star"+(on?" on":""));b.setAttribute("aria-label",on?"移除特記戰力":"加入特記戰力");b.onclick=()=>toggle(id);return b}
@@ -18,7 +19,7 @@ function changePage(n,scroll=false){if(!data)return;page=Math.max(1,Math.trunc(n
 function render(){
  if(!data)return;const last=data.snapshots.at(-1);
  $("source").textContent="賽季 "+data.season+" / "+last.ranks.length.toLocaleString()+" 名已載入 / "+data.snapshots.length+" 份快照";
- $("notice").textContent=data.sample?"歷史實測樣本（非即時資料）。只有一份快照時無法辨識活動。":"僅在載入快照後計算；活動次數為近期有變動證據的區間數，不等於實際場數。未偵測不代表離線。";
+ $("notice").textContent=staleNotice()||(data.sample?"歷史實測樣本（非即時資料）。只有一份快照時無法辨識活動。":"僅在載入快照後計算；活動次數為近期有變動證據的區間數，不等於實際場數。未偵測不代表離線。");
  $("latest").textContent=time(last.end);$("count").textContent=topScope.size.toLocaleString();$("active").textContent=[...topScope].filter(id=>getStatus(id)==="活躍中").length;$("watched").textContent=watch.length;
  $("scope").textContent="即時分析前 "+topScope.size.toLocaleString()+" 名；特記戰力另行追蹤";
  $("rank-change-heading").textContent="近 "+rankMinutes+" 分鐘";const base=rankDelta.baseline;
@@ -48,7 +49,7 @@ function showProfile(id){
  const summary=node("div",undefined,"profile-grid");
  const metrics=[["目前排名","#"+p.rank],["活動狀態",getStatus(id,v)],["近期活動次數",v?.observations?String(v.count):"—"],["最近偵測",v?.last?time(v.last):"—"],["近 "+rankMinutes+" 分鐘排名變化",deltaLabel(id)]];
  for(const [label,value] of metrics){const item=node("div",undefined,"profile-stat");item.append(node("span",label),node("strong",value));summary.append(item)}
- box.append(summary);
+ box.append(summary);const stale=staleNotice();if(stale)box.append(node("p",stale,"profile-rank-baseline"));
  const actions=node("div",undefined,"profile-actions"),watchButton=node("button",watched.has(id)?"★ 移除特記戰力":"☆ 加入特記戰力","profile-watch");watchButton.onclick=()=>{toggle(id);$("profile-data").querySelector(".profile-watch")?.focus({preventScroll:true})};actions.append(watchButton);box.append(actions);
  const heading=node("h3","排名變動紀錄"),hist=node("div",undefined,"profile-history"),table=node("table"),thead=node("thead"),tr=node("tr");
  for(const label of ["變動時間","排名變化","顯示名稱"]){const th=node("th",label);th.scope="col";tr.append(th)}thead.append(tr);table.append(thead);const tbody=node("tbody");

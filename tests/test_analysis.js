@@ -26,10 +26,14 @@ assert.equal(r.get(3).observations,1);
 assert.equal(A.status(r.get(3),Date.parse("2026-12-28T00:11:00Z")),"活躍中");
 assert.equal(A.status(r.get(3),Date.parse("2026-12-28T00:21:00Z")),"活躍中");
 assert.equal(A.status(r.get(3),Date.parse("2026-12-28T00:36:00Z")),"活躍中");
-assert.equal(A.status(r.get(3),Date.parse("2026-12-28T00:36:01Z")),"疑似活躍");
-assert.equal(A.status(r.get(3),Date.parse("2026-12-28T00:41:00Z")),"疑似活躍");
+assert.equal(A.status(r.get(3),Date.parse("2026-12-28T00:36:01Z")),"活躍中");
+assert.equal(A.status(r.get(3),Date.parse("2026-12-28T00:41:00Z")),"活躍中");
+assert.equal(A.status(r.get(3),Date.parse("2026-12-28T00:51:00Z")),"活躍中");
+assert.equal(A.status(r.get(3),Date.parse("2026-12-28T00:51:01Z")),"疑似活躍");
 assert.equal(A.status(r.get(3),Date.parse("2026-12-28T01:06:00Z")),"疑似活躍");
-assert.equal(A.status(r.get(3),Date.parse("2026-12-28T01:06:01Z")),"未偵測");
+assert.equal(A.status(r.get(3),Date.parse("2026-12-28T01:06:01Z")),"疑似活躍");
+assert.equal(A.status(r.get(3),Date.parse("2026-12-28T01:36:00Z")),"疑似活躍");
+assert.equal(A.status(r.get(3),Date.parse("2026-12-28T01:36:01Z")),"未偵測");
 console.log("720 permutations + ambiguous identity, time gaps and status tests passed");
 
 // High-ranked player changes name to one already in use at a distant rank.
