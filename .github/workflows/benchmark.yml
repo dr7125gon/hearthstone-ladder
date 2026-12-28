@@ -30,9 +30,11 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m unittest discover -s tests -v
+      - name: Verify browser-side evidence algorithm
+        run: node tests/test_analysis.js
       - name: Measure bounded capture (test data only)
         env:
-          RANK_LIMIT: ${{ inputs.rank_limit || '100' }}
+          RANK_LIMIT: ${{ inputs.rank_limit || '1000' }}
         run: time python collector.py collect --limit "$RANK_LIMIT" --output test-data
       - uses: actions/upload-artifact@v4
         with:

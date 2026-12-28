@@ -67,3 +67,5 @@ docs/ 已有原始快照閱覽介面，預設前 100 名，可調整到 10,000 �
 歷史日檔仍保存在 Releases；可下載 SQLite 後使用
 `python export_web.py <檔案> --limit 288 --output history.json`，
 匯入網站可重算歷史。日後可改善歷史日期查詢體驗；尚未做日期直接瀏覽或自動載入整月。
+
+GitHub runner 首次 100 名 benchmark 已成功：2026-12-28 18:08 台北時間，6 次請求約 3.82 秒；仍須驗證 1000 與 10000 名快照。

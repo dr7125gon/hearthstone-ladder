@@ -14,7 +14,7 @@ function star(id){const on=watch.has(names[id]),b=node("button",on?"★":"☆","
 function render(){
  if(!data)return;const last=data.snapshots.at(-1);
  $("source").textContent="賽季 "+data.season+" / "+last.ranks.length.toLocaleString()+" 名已載入 / "+data.snapshots.length+" 份快照";
- $("notice").textContent=data.sample?"歷史實測樣本（非即時資料）。只有一份快照時無法辨識活動。":"僅在載入快照後計算；活動為推估，未偵測不代表離線。";
+ $("notice").textContent=data.sample?"歷史實測樣本（非即時資料）。只有一份快照時無法辨識活動。":"僅在載入快照後計算；活動次數為近期有變動證據的區間數，不等於實際場數。未偵測不代表離線。";
  $("latest").textContent=time(last.end);$("count").textContent=selected.size.toLocaleString();$("active").textContent=[...selected].filter(id=>getStatus(id)==="活躍中").length;$("watched").textContent=watch.size;
  $("scope").textContent="前 "+limit.toLocaleString()+" 名＋已入榜特記戰力";
  $("watch-only").setAttribute("aria-pressed",String(onlyWatch));const q=$("search").value.trim().toLowerCase();
@@ -23,10 +23,13 @@ function render(){
  for(const {id,rank} of rows.slice((page-1)*PAGE,page*PAGE)){const tr=node("tr"),name=node("button",names[id],"name");name.onclick=()=>showProfile(id);const td=node("td");td.append(name);const st=getStatus(id);const stTd=node("td");stTd.append(node("span",st,"status "+(st==="活躍中"?"active":st==="疑似活躍"?"possible":"")));const evidence=node("td",duplicates.has(id)?"同名不明":String(analysis.get(id)?.count??"—"));const starTd=node("td");starTd.append(star(id));tr.append(node("td","#"+rank),td,stTd,evidence,starTd);$("rows").append(tr)}
  if(!rows.length){const tr=node("tr"),td=node("td","沒有符合條件的玩家");td.colSpan=5;tr.append(td);$("rows").append(tr)}
  $("page").textContent=page+" / "+numPages;$("prev").disabled=page<=1;$("next").disabled=page>=numPages;
+ $("watch-list").replaceChildren();
+ for(const name of watch){const id=names.indexOf(name),rank=ranks.get(id),chip=node("span",undefined,"result");chip.append(node("span",name+(rank?"　#"+rank:"　未入榜／不明")));const remove=node("button","×","star");remove.setAttribute("aria-label","移除 "+name);remove.onclick=()=>{watch.delete(name);persist();calculate()};chip.append(remove);$("watch-list").append(chip)}
+ if(!watch.size)$("watch-list").textContent="可搜尋任意榜內玩家後點星號，或輸入完整名稱後按「加入指定名稱」。";
  $("search-results").hidden=!q;$("matches").replaceChildren();
  if(q){for(const [id,rank] of [...ranks].filter(([id])=>names[id].toLowerCase().includes(q)).slice(0,50)){const row=node("span",undefined,"result");row.append(node("span","#"+rank+" "+names[id]),star(id));$("matches").append(row)}if(!$("matches").children.length)$("matches").textContent="找不到名稱或名稱重複。"}
  if(profileId!==null)showProfile(profileId);
 }
 function showProfile(id){if(!selected.has(id)||duplicates.has(id))return;profileId=id;$("profile").hidden=false;$("profile-title").textContent=names[id];const v=analysis.get(id),box=$("profile-data");box.replaceChildren();const summary=node("div",undefined,"profile-grid");summary.append(node("span","目前 #"+(ranks.get(id)||"—")),node("span",getStatus(id)),node("span","近期活動證據區間 "+(v?.count??0)),node("span","最近偵測 "+(v?.last?time(v.last):"未知")));box.append(summary);const hist=node("div",undefined,"history");for(const h of (v?.rankHistory||[]).slice().reverse())hist.append(node("div",time(h.at)+"　#"+h.rank));box.append(hist)}
 async function load(){try{const response=await fetch("data/latest.json",{cache:"no-store"});if(!response.ok)throw Error("找不到資料");install(await response.json())}catch(e){$("notice").textContent="尚無可載入的快照："+e.message}}
-$("reload").onclick=load;$("apply").onclick=()=>{limit=Math.max(1,Math.min(10000,Math.trunc(Number($("limit").value)||100)));$("limit").value=limit;page=1;calculate()};$("search").oninput=()=>{page=1;render()};$("watch-only").onclick=()=>{onlyWatch=!onlyWatch;page=1;render()};$("prev").onclick=()=>{page--;render()};$("next").onclick=()=>{page++;render()};$("import").onchange=async e=>{const file=e.target.files[0];if(!file)return;try{install(JSON.parse(await file.text()));$("notice").textContent="本機匯入的歷史資料，不代表目前即時狀態。"}catch(err){$("notice").textContent=err.message}};load();
+$("watch-add").onclick=()=>{const name=$("search").value.trim();if(!name||name.length>100)return;watch.add(name);persist();$("search").value="";page=1;calculate()};$("reload").onclick=load;$("apply").onclick=()=>{limit=Math.max(1,Math.min(10000,Math.trunc(Number($("limit").value)||100)));$("limit").value=limit;page=1;calculate()};$("search").oninput=()=>{page=1;render()};$("watch-only").onclick=()=>{onlyWatch=!onlyWatch;page=1;render()};$("prev").onclick=()=>{page--;render()};$("next").onclick=()=>{page++;render()};$("import").onchange=async e=>{const file=e.target.files[0];if(!file)return;try{install(JSON.parse(await file.text()));$("notice").textContent="本機匯入的歷史資料，不代表目前即時狀態。"}catch(err){$("notice").textContent=err.message}};load();
