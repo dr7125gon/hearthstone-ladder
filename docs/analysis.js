@@ -48,7 +48,7 @@ function analyze(data,selected){
  }
  return out;
 }
-const ACTIVE_MINUTES=45,SUSPECT_MINUTES=60,REVISION_MINUTES=30;
+const ACTIVE_MINUTES=30,SUSPECT_MINUTES=60,REVISION_MINUTES=30;
 function status(record,reference){
  if(!record||!record.observations)return "";
  const age=at=>{const minutes=(reference-Date.parse(at))/60000;return at&&minutes>=0?minutes:Infinity};
