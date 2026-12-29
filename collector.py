@@ -431,6 +431,10 @@ def main():
         remote.upload(key, path)
         if args.prune:
             remote.prune(snap.seasons)
+    # Only a newly persisted capture may trigger an external notification.
+    if output := os.environ.get("GITHUB_OUTPUT"):
+        with open(output, "a", encoding="utf-8") as out:
+            out.write(f"captured=true\ncapture_path={path}\ncapture_started={snap.started}\n")
     print(json.dumps({"season": snap.season, "retained_seasons": list(snap.seasons[:2]),
                       "source_total": snap.total, "tracked": len(snap.names),
                       "started_utc": snap.started, "finished_utc": snap.finished,

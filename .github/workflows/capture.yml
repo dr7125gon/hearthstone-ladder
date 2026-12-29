@@ -31,11 +31,23 @@ jobs:
         with:
           python-version: '3.12'
       - name: Test
-        run: python -m unittest discover -s tests -v
+        run: |
+          python -m unittest discover -s tests -v
+          node tests/test_notify_loss.js
       - name: Guard automatic collection
         id: guard
         if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.automatic)
         run: python schedule_guard.py
       - name: Collect valid snapshot and retain current/previous seasons
+        id: capture
         if: steps.guard.outcome == 'skipped' || steps.guard.outputs.collect == 'true'
         run: python collector.py collect --github --prune --skip-drift --drift-retries 1 --rescue-prefix --budget 100
+      - name: Temporary Nagitololz Discord loss test
+        if: steps.capture.outputs.captured == 'true'
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          CAPTURE_PATH: ${{ steps.capture.outputs.capture_path }}
+          CAPTURE_STARTED: ${{ steps.capture.outputs.capture_started }}
+        run: python notify_discord.py

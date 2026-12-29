@@ -1,0 +1,12 @@
+"use strict";
+const assert=require("node:assert/strict"),{lossEvent}=require("../notify_loss");
+const names=["Nagitololz","A","B","C","D"];
+const s=(ranks,i)=>({ranks,start:new Date(Date.UTC(2026,11,29,0,i*5)).toISOString(),end:new Date(Date.UTC(2026,11,29,0,i*5+1)).toISOString()});
+const run=(b,a,t=1)=>lossEvent({names,snapshots:[s(b,0),s(a,t)]});
+assert.deepEqual(run([0,1,2,3,4],[1,2,0,3,4]),{name:"Nagitololz",from:1,to:3,at:s([],1).end});
+assert.equal(run([1,2,0,3,4],[0,1,2,3,4]),null);
+assert.equal(run([0,1,2,3,4],[1,0,2,3,4]),null);
+assert.equal(run([0,1,2,3,4],[1,2,0,3,4],3),null);
+assert.equal(run([0,1,2,0,4],[1,2,0,0,4]),null);
+assert.equal(run([0,1,2,3,4],[1,2,3,4]),null);
+console.log("Discord loss notification: forced loss, win, ambiguous movement, long gap, duplicate name and missing rank tests passed");
