@@ -26,9 +26,9 @@ assert.equal(r.get(3).observations,1);
 assert.equal(A.status(r.get(3),Date.parse("2026-12-28T00:11:00Z")),"活躍中");
 assert.equal(A.status(r.get(3),Date.parse("2026-12-28T00:21:00Z")),"活躍中");
 assert.equal(A.status(r.get(3),Date.parse("2026-12-28T00:36:00Z")),"活躍中");
-assert.equal(A.status(r.get(3),Date.parse("2026-12-28T00:36:01Z")),"疑似活躍");
-assert.equal(A.status(r.get(3),Date.parse("2026-12-28T00:41:00Z")),"疑似活躍");
-assert.equal(A.status(r.get(3),Date.parse("2026-12-28T00:51:00Z")),"疑似活躍");
+assert.equal(A.status(r.get(3),Date.parse("2026-12-28T00:36:01Z")),"活躍中");
+assert.equal(A.status(r.get(3),Date.parse("2026-12-28T00:41:00Z")),"活躍中");
+assert.equal(A.status(r.get(3),Date.parse("2026-12-28T00:51:00Z")),"活躍中");
 assert.equal(A.status(r.get(3),Date.parse("2026-12-28T00:51:01Z")),"疑似活躍");
 assert.equal(A.status(r.get(3),Date.parse("2026-12-28T01:06:00Z")),"疑似活躍");
 assert.equal(A.status(r.get(3),Date.parse("2026-12-28T01:06:01Z")),"");
@@ -287,7 +287,7 @@ assert.equal(revised[4].status,"疑似活躍");assert.equal(revised[3].status,"�
 revised=activityState([[0,1,2,3,4],[0,1,2,4,3],[0,1,4,2,3]]);
 assert.equal(revised[4].status,"活躍中");assert.equal(revised[4].record.count,0);assert.equal(revised[4].record.possibleEvents.length,2);
 assert.equal(revised[2].status,"");assert.equal(revised[3].status,"");
-assert.equal(A.status(revised[4].record,Date.parse(snap([],2).end)+30*60000+1),"疑似活躍");
+assert.equal(A.status(revised[4].record,Date.parse(snap([],2).end)+45*60000+1),"疑似活躍");
 assert.equal(A.status(revised[4].record,Date.parse(snap([],2).end)+60*60000+1),"");
 assert.equal(A.status(revised[4].record,Date.parse(snap([],2).end)+60*60000),"疑似活躍");
 // Same two players swapping repeatedly remains ambiguous.
@@ -304,7 +304,7 @@ assert.equal(revised[0].status,"疑似活躍");assert.equal(revised[1].status,"�
 const far={snapshots:[snap([0,1,2,3,4],0),snap([0,1,2,4,3],1),snap([0,1,4,2,3],5)]};
 const ft=A.buildTracks(far),fr=A.analyzeTracks(far,ft,new Set([ft.rows[2][2]])).get(ft.rows[2][2]);
 assert.equal(fr.lastCorroborated,null);assert.equal(A.status(fr,Date.parse(far.snapshots[2].end)),"疑似活躍");
-console.log("Retrospective swap revision, ambiguous ties, independent anchors, and 30/60-minute expiry passed");
+console.log("Retrospective swap revision, ambiguous ties, independent anchors, and 45/60-minute expiry passed");
 
 // A promoted hypothesis can itself be revoked by subsequent independent
 // evidence for the two other players. Do not use earlier promotions as anchors.
@@ -315,3 +315,19 @@ assert.equal(A.reviseSwaps(raw).get(1).get(1),"corroborated");
 const contradicted=A.reviseSwaps([...raw,forced(3,2),forced(4,3)]);
 assert.equal(contradicted.get(1).get(1),"passive");
 assert.equal(contradicted.get(2).get(1),"passive");
+
+// A raw independent move 50 minutes ago permits immediate renewed active
+// status upon the first new exchange against a player with no evidence.
+const quick=[forced(1,1),exchange(11,1,2)];
+assert.equal(A.reviseSwaps(quick).get(11).get(1),"corroborated");
+assert.equal(A.reviseSwaps(quick).get(11).get(2),"passive");
+assert.equal(A.reviseSwaps([forced(1,1),exchange(14,1,2)]).get(14),undefined);
+// A later independently observed move by the other player cancels the shortcut.
+assert.equal(A.reviseSwaps([...quick,forced(12,2)]).get(11),undefined);
+// Both players have prior evidence: don't guess which one played.
+assert.equal(A.reviseSwaps([forced(1,1),forced(2,2),exchange(11,1,2)]).get(11),undefined);
+assert.equal(A.reviseSwaps([forced(1,1),exchange(2,2,3),exchange(11,1,2)]).get(11),undefined);
+// Corroborated swaps cannot serve as new independent anchors after the
+// initial raw observation ages out.
+assert.equal(A.reviseSwaps([...quick,exchange(24,1,3)]).get(24),undefined);
+console.log("Fast activation with a prior independent move, reversal, competing evidence, and no cascading anchors passed");

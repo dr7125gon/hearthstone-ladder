@@ -48,7 +48,7 @@ function analyze(data,selected){
  }
  return out;
 }
-const ACTIVE_MINUTES=30,SUSPECT_MINUTES=60,REVISION_MINUTES=30;
+const ACTIVE_MINUTES=45,SUSPECT_MINUTES=60,REVISION_MINUTES=30;
 function status(record,reference){
  if(!record||!record.observations)return "";
  const age=at=>{const minutes=(reference-Date.parse(at))/60000;return at&&minutes>=0?minutes:Infinity};
@@ -185,16 +185,18 @@ function pairInterval(compared,renames,recent,at,weak=false){
 // Keep raw evidence immutable: subsequent observations may revise the
 // explanation, but an inferred assignment never becomes an independent anchor.
 function reviseSwaps(observations){
- const edges=[],incident=new Map(),strong=new Map(),decisions=new Map(),window=REVISION_MINUTES*60000;
+ const edges=[],incident=new Map(),strong=new Map(),evidence=new Map(),decisions=new Map(),window=REVISION_MINUTES*60000;
  const add=(map,key,value)=>{if(!map.has(key))map.set(key,[]);map.get(key).push(value)};
  for(const o of observations){
-  if(!o.valid)continue;
   const stamp=Date.parse(o.at),byRank=new Map();
   for(const [id,c] of o.compared){
    if(o.renames.has(id))continue;
+   if(c.score>0||c.possible)add(evidence,id,stamp);
+   if(!o.valid)continue;
    if(c.score>0)add(strong,id,stamp);
    if(c.possible&&c.score===0&&Math.abs(c.from-c.to)===1)byRank.set(c.from,{id,...c});
   }
+  if(!o.valid)continue;
   for(const a of byRank.values()){
    if(a.to!==a.from+1)continue;
    const b=byRank.get(a.to);
@@ -217,6 +219,15 @@ function reviseSwaps(observations){
   const index=new Map(ids.map((id,i)=>[id,i])),bit=id=>1<<index.get(id);
   let anchors=0;
   for(const id of ids)if((strong.get(id)||[]).some(t=>Math.abs(t-e.stamp)<=window))anchors|=bit(id);
+  // Accelerated confirmation: an independent observed move in the preceding
+  // hour can support a fresh exchange with a previously quiet player.
+  // Do not count earlier speculative swaps/partner guesses as independent
+  // anchors, and do not use an asymmetric shortcut if both show evidence.
+  const prior=(map,id)=>(map.get(id)||[]).some(t=>t<e.stamp&&e.stamp-t<=SUSPECT_MINUTES*60000);
+  const aStrong=prior(strong,e.a),bStrong=prior(strong,e.b);
+  if(aStrong&&bStrong){anchors|=bit(e.a)|bit(e.b)}
+  else if(aStrong&&!prior(evidence,e.b))anchors|=bit(e.a);
+  else if(bStrong&&!prior(evidence,e.a))anchors|=bit(e.b);
   // Repeated exchanges with the same person alone do not identify who played.
   const masks=[...new Set([...links].map(f=>bit(f.a)|bit(f.b)))];
   if(masks.length===1&&!anchors)continue;
