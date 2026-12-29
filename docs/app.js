@@ -1,13 +1,13 @@
 "use strict";
 const $=id=>document.getElementById(id),A=window.LadderAnalysis,PAGE=100;
 let data=null,limit=100,onlyWatch=false,page=1,analysis=new Map(),names=[],tracks=null,byId=new Map(),selected=new Set(),topScope=new Set(),rankMinutes=15,rankDelta={changes:new Map(),baseline:null},watch=[],watched=new Map(),profileId=null;
-let archiveEnabled=false,profileStats=new Map(),archiveGeneration=0;
+let archiveEnabled=false,profileStats=new Map(),opponentCache=new Map(),archiveGeneration=0;
 try{watch=JSON.parse(localStorage.getItem("ladder.watch.v2")||"null")||JSON.parse(localStorage.getItem("ladder.watch.v1")||"[]").map(name=>({name,rank:null,season:null}));if(!Array.isArray(watch))watch=[]}catch{}
 function persist(){try{localStorage.setItem("ladder.watch.v2",JSON.stringify(watch))}catch{}}
 function node(tag,text,cls){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n}
 function time(t){return new Intl.DateTimeFormat("zh-TW",{timeZone:"Asia/Taipei",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hour12:false}).format(new Date(t))}
 function validate(d){if(d.format!==1||d.region!=="AP"||d.mode!=="standard"||!Array.isArray(d.names)||!Array.isArray(d.snapshots)||!d.snapshots.length||d.names.some(x=>typeof x!=="string"))throw Error("不支援的快照格式");for(const s of d.snapshots){if(!Array.isArray(s.ranks)||s.ranks.length>10000||!Number.isFinite(Date.parse(s.start))||!Number.isFinite(Date.parse(s.end))||s.ranks.some(x=>!Number.isInteger(x)||x<0||x>=d.names.length))throw Error("快照內容無效")}return d}
-function install(d,imported=false){data=validate(d);archiveEnabled=!imported&&!d.sample;profileStats=new Map();archiveGeneration++;names=d.names;tracks=A.buildTracks(d);byId=new Map(tracks.latest.map(p=>[p.id,p]));rankDelta=A.rankChanges(d,tracks,rankMinutes);page=1;profileId=null;if($("profile").open)$("profile").close();calculate(!imported&&!d.sample)}
+function install(d,imported=false){data=validate(d);archiveEnabled=!imported&&!d.sample;profileStats=new Map();opponentCache=new Map();archiveGeneration++;names=d.names;tracks=A.buildTracks(d);byId=new Map(tracks.latest.map(p=>[p.id,p]));rankDelta=A.rankChanges(d,tracks,rankMinutes);page=1;profileId=null;if($("profile").open)$("profile").close();calculate(!imported&&!d.sample)}
 function resolve(refresh=false){watched=new Map();watch.forEach((w,i)=>{const p=A.resolveWatch(w,tracks,names,data.season);if(!p||watched.has(p.id))return;watched.set(p.id,i);if(refresh){w.name=names[p.name];w.rank=p.rank;w.season=data.season}});if(refresh)persist()}
 function staleNotice(){if(!data||data.sample)return "";const age=Math.floor((Date.now()-Date.parse(data.snapshots.at(-1).end))/60000);return age>=20?"資料過舊：距最新快照已 "+age+" 分鐘，活動狀態僅供參考。":""}
 function referenceTime(){return data.sample?Date.parse(data.snapshots.at(-1).end):Date.now()}
@@ -120,12 +120,24 @@ function showProfile(id){
  box.append(summary);const stale=staleNotice();if(stale)box.append(node("p",stale,"profile-rank-baseline"));
  const actions=node("div",undefined,"profile-actions"),watchButton=node("button",watched.has(id)?"★ 移除特記戰力":"☆ 加入特記戰力","profile-watch");watchButton.onclick=()=>{toggle(id);$("profile-data").querySelector(".profile-watch")?.focus({preventScroll:true})};actions.append(watchButton);box.append(actions);
  const statsSection=node("section",undefined,"profile-monthly");statsSection.id="profile-monthly";box.append(statsSection);renderMonthStats(id);if(!profileStats.has(id))startMonthStats(id);
- const heading=node("h3","排名變動紀錄"),hist=node("div",undefined,"profile-history"),table=node("table"),thead=node("thead"),tr=node("tr");
- for(const label of ["變動時間","排名變化","顯示名稱"]){const th=node("th",label);th.scope="col";tr.append(th)}thead.append(tr);table.append(thead);const tbody=node("tbody");
+ const heading=node("h3","排名變動紀錄"),hist=node("div",undefined,"profile-history profile-movements"),table=node("table"),thead=node("thead"),tr=node("tr");
+ for(const label of ["變動時間","排名變化","顯示名稱","可能對手"]){const th=node("th",label);th.scope="col";tr.append(th)}thead.append(tr);table.append(thead);const tbody=node("tbody");
  const changes=A.rankChangeHistory(v?.rankHistory||[]);
- for(const h of changes.reverse()){const row=node("tr");row.append(node("td",time(h.at)),node("td","#"+h.fromRank+" → #"+h.rank),node("td",names[h.name]));tbody.append(row)}
- if(!changes.length){const row=node("tr"),empty=node("td","尚未偵測到排名變動");empty.colSpan=3;row.append(empty);tbody.append(row)}
- table.append(tbody);hist.append(table);box.append(heading,node("p","時間為觀測到排名變動的時間，非實際對局時間。","profile-rank-baseline"),hist);
+ if(!opponentCache.has(id))opponentCache.set(id,A.inferOpponents(data,tracks,id));
+ const opponents=opponentCache.get(id);
+ for(const h of changes.reverse()){
+  const row=node("tr"),cell=node("td"),match=opponents.get(h.at);
+  if(!match){cell.textContent="—";cell.title="未能辨識活動或勝負方向"}
+  else{
+   const direction=node("span",match.outcome==="win"?"推估勝":"推估負","opponent-direction "+(match.outcome==="win"?"up":"down"));cell.append(direction);
+   for(const c of match.candidates)cell.append(node("div",names[c.name]+"（#"+c.from+"）","opponent-candidate"));
+   if(!match.total)cell.append(node("div","未辨識對手","opponent-extra"));
+   else if(match.total>match.candidates.length)cell.append(node("div","另 "+(match.total-match.candidates.length)+" 位反向活動玩家","opponent-extra"));
+  }
+  row.append(node("td",time(h.at)),node("td","#"+h.fromRank+" → #"+h.rank),node("td",names[h.name]),cell);tbody.append(row)
+ }
+ if(!changes.length){const row=node("tr"),empty=node("td","尚未偵測到排名變動");empty.colSpan=4;row.append(empty);tbody.append(row)}
+ table.append(tbody);hist.append(table);box.append(heading,node("p","時間為觀測到變動的時間。可能對手為同區間反向活動的玩家，依變動前排名接近程度列出最多三名；並非實際配對紀錄。","profile-rank-baseline"),hist);
  if(opening){dialog.showModal();box.scrollTop=0;$("profile-close").focus({preventScroll:true})}
 }
 $("profile-close").onclick=()=>$("profile").close();

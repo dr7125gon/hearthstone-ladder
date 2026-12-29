@@ -186,3 +186,24 @@ async function testUnchanged(){
  console.log("Rank-stationary outcomes verified against all minimum explanations");
 }
 testUnchanged().catch(e=>{console.error(e);process.exitCode=1});
+
+// Inferred opposing players share an interval, not necessarily a match.
+const opponentsFixture={snapshots:[snap([0,1,2,3,4,5],0),snap([2,0,1,4,5,3],1)]};
+let ot=A.buildTracks(opponentsFixture);
+const when=opponentsFixture.snapshots[1].end;
+const possible=A.inferOpponents(opponentsFixture,ot,ot.rows[1][0]).get(when);
+assert.equal(possible.outcome,"win");
+assert.equal(possible.total,1);
+assert.deepEqual(possible.candidates.map(c=>[c.name,c.from,c.to]),[[3,4,6]]);
+assert.equal(A.inferOpponents(opponentsFixture,ot,ot.rows[1][5]).get(when).candidates[0].name,2);
+assert.equal(A.inferOpponents(opponentsFixture,ot,ot.rows[1][1]).size,0); // passive drop
+const withGap={snapshots:[snap([0,1,2,3,4,5],0),snap([2,0,1,4,5,3],5)]};
+ot=A.buildTracks(withGap);
+assert.equal(A.inferOpponents(withGap,ot,ot.rows[1][0]).size,0);
+const ambiguous={snapshots:[snap([0,1,2],0),snap([1,0,2],1)]};
+ot=A.buildTracks(ambiguous);
+assert.equal(A.inferOpponents(ambiguous,ot,ot.rows[1][0]).size,0);
+const oneMover={snapshots:[snap([0,1,2,3],0),snap([3,0,1,2],1)]};
+ot=A.buildTracks(oneMover);
+assert.equal(A.inferOpponents(oneMover,ot,ot.rows[1][0]).get(oneMover.snapshots[1].end).total,0);
+console.log("Potential opponent pair, passive rank changes, invalid gaps and ambiguous moves passed");

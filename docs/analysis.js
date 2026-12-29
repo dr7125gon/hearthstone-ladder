@@ -3,24 +3,26 @@
 function uniqRanks(values){const cnt=new Map(), ranks=new Map();values.forEach((id,i)=>{cnt.set(id,(cnt.get(id)||0)+1);ranks.set(id,i+1)});for(const [id,c] of cnt)if(c!==1)ranks.delete(id);return ranks}
 function lower(a,x){let l=0,r=a.length;while(l<r){const m=(l+r)>>1;if(a[m]<x)l=m+1;else r=m}return l}
 function ending(seq){const tails=[],out=[];for(const x of seq){const i=lower(tails,x);tails[i]=x;out.push(i+1)}return [out,tails.length]}
-function compare(before,after,selected,stationaryDirection=false){
+function compare(before,after,selected,includeDirection=false){
  const a=uniqRanks(before),b=uniqRanks(after),ids=[],seq=[];
  for(const id of before)if(a.has(id)&&b.has(id)){ids.push(id);seq.push(b.get(id))}
  const [left,L]=ending(seq),[rev]=ending(seq.slice().reverse().map(x=>-x)),right=rev.reverse();
+ // An anchor can belong to some longest increasing subsequence iff
+ // left+right-1 equals L. Prefix/suffix extrema let us check all players
+ // without scanning every anchor once per player.
+ let earlierMax,laterMin;
+ if(includeDirection){
+  earlierMax=[];laterMin=[];
+  let max=-Infinity,min=Infinity;
+  for(let i=0;i<ids.length;i++){earlierMax[i]=max;if(left[i]+right[i]-1===L)max=Math.max(max,seq[i])}
+  for(let i=ids.length-1;i>=0;i--){laterMin[i]=min;if(left[i]+right[i]-1===L)min=Math.min(min,seq[i])}
+ }
  const result=new Map();for(let i=0;i<ids.length;i++)if(selected.has(ids[i])){
   const c={score:L-left[i]-right[i]+1,from:a.get(ids[i]),to:b.get(ids[i])};
-  if(stationaryDirection&&c.score>0&&c.from===c.to){
-   // Any member of a longest increasing subsequence can be a stationary
-   // anchor in a minimum-movement explanation. Crossing such an anchor
-   // determines a possible direction; report only a unanimous direction.
-   let win=false,loss=false;
-   for(let k=0;k<ids.length;k++){
-    if(left[k]+right[k]-1!==L)continue;
-    if(k<i&&seq[k]>seq[i])win=true;
-    if(k>i&&seq[k]<seq[i])loss=true;
-    if(win&&loss)break;
-   }
-   c.stationaryOutcome=win&&!loss?"win":loss&&!win?"loss":"unknown";
+  if(includeDirection&&c.score>0){
+   const win=earlierMax[i]>seq[i],loss=laterMin[i]<seq[i];
+   c.outcome=win&&!loss?"win":loss&&!win?"loss":"unknown";
+   if(c.from===c.to)c.stationaryOutcome=c.outcome;
   }
   result.set(ids[i],c);
  }
@@ -193,6 +195,28 @@ function summarizeActivity(records){
  return {records,total:records.reduce((sum,r)=>sum+r.count,0),observations:records.reduce((sum,r)=>sum+r.observations,0),
   unchangedWins:records.reduce((sum,r)=>sum+r.unchangedWins,0),unchangedLosses:records.reduce((sum,r)=>sum+r.unchangedLosses,0),unchangedUnknown:records.reduce((sum,r)=>sum+r.unchangedUnknown,0)};
 }
-const api={summarizeActivity,recentCount,taipeiDay,monthlyActivity,rankChangeHistory,uniqRanks,compare,analyze,status,nearby,link,buildTracks,analyzeTracks,resolveWatch,rankChanges};
+// Potential opponents, not observed matches: both are forced movers,
+// independently have opposite inferred directions, and share a valid
+// snapshot interval. Rank proximity is only a display ordering heuristic.
+function inferOpponents(data,tracks,id,maxCandidates=3){
+ const result=new Map();
+ for(let k=1;k<data.snapshots.length;k++){
+  const t=tracks.transitions[k],before=tracks.rows[k-1],after=tracks.rows[k];
+  if(!t.valid||t.renames.has(id))continue;
+  const i=before.indexOf(id),j=after.indexOf(id);
+  if(i<0||j<0||i===j)continue;
+  const compared=compare(before,after,new Set(before),true),player=compared.get(id);
+  if(!player?.score||!["win","loss"].includes(player.outcome))continue;
+  const candidates=[];
+  for(const [other,c] of compared){
+   if(other===id||t.renames.has(other)||!c.score||!["win","loss"].includes(c.outcome)||c.outcome===player.outcome)continue;
+   candidates.push({id:other,name:data.snapshots[k].ranks[c.to-1],from:c.from,to:c.to,distance:Math.abs(c.from-player.from)});
+  }
+  candidates.sort((a,b)=>a.distance-b.distance||Math.abs(a.to-player.to)-Math.abs(b.to-player.to)||a.from-b.from);
+  result.set(data.snapshots[k].end,{outcome:player.outcome,total:candidates.length,candidates:candidates.slice(0,maxCandidates)});
+ }
+ return result;
+}
+const api={inferOpponents,summarizeActivity,recentCount,taipeiDay,monthlyActivity,rankChangeHistory,uniqRanks,compare,analyze,status,nearby,link,buildTracks,analyzeTracks,resolveWatch,rankChanges};
 if(typeof module!=="undefined"&&module.exports)module.exports=api;else root.LadderAnalysis=api;
 })(typeof window!=="undefined"?window:globalThis);
