@@ -1,7 +1,8 @@
 "use strict";
-const $=id=>document.getElementById(id),A=window.LadderAnalysis,PAGE=100;
+const $=id=>document.getElementById(id),A=window.LadderAnalysis,R=window.LadderRefresh,PAGE=100;
 let data=null,limit=100,onlyWatch=false,activityFilter='all',activeFilterSignature='',page=1,analysis=new Map(),names=[],tracks=null,byId=new Map(),selected=new Set(),topScope=new Set(),rankMinutes=15,rankDelta={changes:new Map(),baseline:null},watch=[],watched=new Map(),profileId=null;
 let historyState=null,historyRequest=0;
+let refreshTimer=null,refreshGeneration=0,refreshing=false,pendingData=null,autoOnline=true;
 let archiveEnabled=false,profileStats=new Map(),opponentCache=new Map(),archiveGeneration=0,profileRecord=null;
 try{watch=JSON.parse(localStorage.getItem("ladder.watch.v2")||"null")||JSON.parse(localStorage.getItem("ladder.watch.v1")||"[]").map(name=>({name,rank:null,season:null}));if(!Array.isArray(watch))watch=[]}catch{}
 function persist(){try{localStorage.setItem("ladder.watch.v2",JSON.stringify(watch))}catch{}}
@@ -9,7 +10,7 @@ function node(tag,text,cls){const n=document.createElement(tag);if(text!==undefi
 function time(t){return new Intl.DateTimeFormat("zh-TW",{timeZone:"Asia/Taipei",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hour12:false}).format(new Date(t))}
 function snapshotTime(t){return new Intl.DateTimeFormat("zh-TW",{timeZone:"Asia/Taipei",hour:"2-digit",minute:"2-digit",second:"2-digit",hour12:false}).format(new Date(t))}
 function validate(d){if(d.format!==1||d.region!=="AP"||d.mode!=="standard"||!Array.isArray(d.names)||!Array.isArray(d.snapshots)||!d.snapshots.length||d.names.some(x=>typeof x!=="string"))throw Error("不支援的快照格式");for(const s of d.snapshots){if(!Array.isArray(s.ranks)||s.ranks.length>10000||!Number.isFinite(Date.parse(s.start))||!Number.isFinite(Date.parse(s.end))||s.ranks.some(x=>!Number.isInteger(x)||x<0||x>=d.names.length))throw Error("快照內容無效");s.ranks=s.ranks.slice(0,2000);if(Number.isFinite(s.limit))s.limit=Math.min(s.limit,2000)}return d}
-function install(d,imported=false){data=validate(d);historyRequest++;historyState=null;if($("snapshot-dialog").open)$("snapshot-dialog").close();$("snapshot-open").disabled=false;archiveEnabled=!imported&&!d.sample;profileStats=new Map();opponentCache=new Map();archiveGeneration++;names=d.names;tracks=A.buildTracks(d);byId=new Map(tracks.display.map(p=>[p.id,p]));rankDelta=A.rankChanges(d,tracks,rankMinutes);page=1;profileId=null;if($("profile").open)$("profile").close();calculate(!imported&&!d.sample)}
+function install(d,imported=false,preserveView=false){data=validate(d);historyRequest++;historyState=null;if($("snapshot-dialog").open)$("snapshot-dialog").close();$("snapshot-open").disabled=false;archiveEnabled=!imported&&!d.sample;profileStats=new Map();opponentCache=new Map();archiveGeneration++;names=d.names;tracks=A.buildTracks(d);byId=new Map(tracks.display.map(p=>[p.id,p]));rankDelta=A.rankChanges(d,tracks,rankMinutes);if(!preserveView)page=1;profileId=null;if($("profile").open)$("profile").close();calculate(!imported&&!d.sample)}
 function resolve(refresh=false){watched=new Map();watch.forEach((w,i)=>{const p=A.resolveWatch(w,{...tracks,latest:tracks.display},names,data.season);if(!p||watched.has(p.id))return;watched.set(p.id,i);if(refresh&&!p.stale){w.name=names[p.name];w.rank=p.rank;w.season=data.season}});if(refresh)persist()}
 function setNotice(message){$("notice").textContent=message;$("notice").hidden=!message}
 function staleNotice(){if(!data||data.sample)return "";const age=Math.floor((Date.now()-Date.parse(data.snapshots.at(-1).end))/60000);return age>=20?"資料延遲 "+age+" 分鐘":""}
@@ -230,8 +231,81 @@ function showProfile(id){
 $("profile-close").onclick=()=>$("profile").close();
 $("profile").addEventListener("close",()=>{if(profileStats.get(profileId)?.status==="loading")profileStats.delete(profileId);profileId=null;profileRecord=null});
 $("profile").addEventListener("click",event=>{if(event.target===$("profile"))$("profile").close()});
-async function load(){try{const response=await fetch("data/latest.json",{cache:"no-store"});if(!response.ok)throw Error("找不到資料");install(await response.json())}catch(e){setNotice("無法載入快照："+e.message)}}
-$("watch-add").onclick=()=>{if(!data)return;const name=$("search").value.trim();if(!name||name.length>100)return;const matches=tracks.display.filter(p=>names[p.name]===name);if(matches.length===1){if(!watched.has(matches[0].id))toggle(matches[0].id);$("search").value="";page=1;render()}else if(matches.length>1){setNotice("請選擇對應玩家的星號。")}else{setNotice("找不到玩家")}};$("reload").onclick=load;$("apply").onclick=()=>{limit=Math.max(1,Math.min(2000,Math.trunc(Number($("limit").value)||100)));$("limit").value=limit;page=1;calculate()};$("search").oninput=()=>{page=1;render()};$("watch-only").onclick=()=>{onlyWatch=!onlyWatch;page=1;render()};$("active-only").onclick=()=>{activityFilter=activityFilter==="active"?"all":"active";page=1;render()};$("active-inclusive").onclick=()=>{activityFilter=activityFilter==="inclusive"?"all":"inclusive";page=1;render()};$("prev").onclick=()=>changePage(page-1,true);$("next").onclick=()=>changePage(page+1,true);$("prev-top").onclick=()=>changePage(page-1);$("next-top").onclick=()=>changePage(page+1);$("page-jump").onchange=()=>changePage(Number($("page-jump").value));$("import").onchange=async e=>{const file=e.target.files[0];if(!file)return;try{install(JSON.parse(await file.text()),true);setNotice("本機匯入的歷史資料")}catch(err){setNotice(err.message)}};for(let m=5;m<=120;m+=5){const option=node("option",m+" 分鐘");option.value=m;$("rank-minutes").append(option)}
+function displayedOrPending(){return pendingData||data}
+function modalOpen(){return $("profile").open||$("snapshot-dialog").open}
+function clearRefreshTimer(){if(refreshTimer!==null){clearTimeout(refreshTimer);refreshTimer=null}}
+function autoAllowed(){return autoOnline&&!document.hidden&&(!data||archiveEnabled)}
+function scheduleRefresh(){
+ clearRefreshTimer();
+ if(!autoAllowed()||refreshing)return;
+ const wait=R.nextDelay(R.stamp(displayedOrPending()),Date.now());
+ refreshTimer=setTimeout(()=>{refreshTimer=null;checkRefresh()},wait);
+}
+async function fetchJSONFresh(url){
+ const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),12000);
+ try{
+  const response=await fetch(url,{cache:"no-store",signal:controller.signal});
+  if(!response.ok)throw Error("無法載入資料 ("+response.status+")");
+  return await response.json();
+ }finally{clearTimeout(timeout)}
+}
+function acceptOnline(d,force=false){
+ d=validate(d);
+ const next=R.stamp(d),prior=R.stamp(displayedOrPending());
+ if(!next)throw Error("無效快照時間");
+ if(!force&&R.compare(next,prior)<=0)return false;
+ autoOnline=true;
+ // Keep an open modal on the exact snapshot the user is inspecting.
+ // Apply only the newest pending capture once both modals have closed.
+ if(modalOpen()&&data){pendingData=d;return true}
+ pendingData=null;install(d,false,!!data);return true;
+}
+function applyPending(){
+ if(!pendingData||modalOpen())return;
+ const next=pendingData;pendingData=null;acceptOnline(next,!archiveEnabled);
+ scheduleRefresh();
+}
+async function checkRefresh(){
+ clearRefreshTimer();
+ if(!autoAllowed()||refreshing)return;
+ const generation=refreshGeneration;refreshing=true;
+ const active=()=>generation===refreshGeneration&&autoOnline;
+ try{
+  if(!data){
+   const d=await fetchJSONFresh("data/latest.json?check="+Date.now());
+   if(active())acceptOnline(d,true);
+  }else{
+   const metadata=await fetchJSONFresh("data/latest-meta.json?check="+Date.now());
+   if(!active()||document.hidden)return;
+   const next=metadata.format===1?R.stamp(metadata,true):null,prior=R.stamp(displayedOrPending());
+   if(!next)throw Error("無效快照版本");
+   if(R.compare(next,prior)>0){
+    const d=await fetchJSONFresh("data/latest.json?version="+encodeURIComponent(metadata.end));
+    if(!active())return;
+    // Pages/CDN can temporarily return files from different deployments.
+    // Never regress or reinstall stale data; retry the version check later.
+    if(R.compare(R.stamp(d),next)>=0)acceptOnline(d);
+   }
+  }
+ }catch{/* Keep the last good capture on transient network or deployment failure. */}
+ finally{if(generation===refreshGeneration){refreshing=false;scheduleRefresh()}}
+}
+async function load(){
+ const generation=++refreshGeneration;clearRefreshTimer();refreshing=true;autoOnline=true;
+ try{
+  const d=await fetchJSONFresh("data/latest.json?check="+Date.now());
+  if(generation!==refreshGeneration)return;
+  acceptOnline(d,!data||!archiveEnabled);
+ }catch(e){if(generation===refreshGeneration)setNotice("無法載入快照："+e.message)}
+ finally{if(generation===refreshGeneration){refreshing=false;scheduleRefresh()}}
+}
+$("profile").addEventListener("close",applyPending);
+$("snapshot-dialog").addEventListener("close",applyPending);
+document.addEventListener("visibilitychange",()=>{
+ if(document.hidden)clearRefreshTimer();
+ else if(autoAllowed())checkRefresh();
+});
+$("watch-add").onclick=()=>{if(!data)return;const name=$("search").value.trim();if(!name||name.length>100)return;const matches=tracks.display.filter(p=>names[p.name]===name);if(matches.length===1){if(!watched.has(matches[0].id))toggle(matches[0].id);$("search").value="";page=1;render()}else if(matches.length>1){setNotice("請選擇對應玩家的星號。")}else{setNotice("找不到玩家")}};$("reload").onclick=load;$("apply").onclick=()=>{limit=Math.max(1,Math.min(2000,Math.trunc(Number($("limit").value)||100)));$("limit").value=limit;page=1;calculate()};$("search").oninput=()=>{page=1;render()};$("watch-only").onclick=()=>{onlyWatch=!onlyWatch;page=1;render()};$("active-only").onclick=()=>{activityFilter=activityFilter==="active"?"all":"active";page=1;render()};$("active-inclusive").onclick=()=>{activityFilter=activityFilter==="inclusive"?"all":"inclusive";page=1;render()};$("prev").onclick=()=>changePage(page-1,true);$("next").onclick=()=>changePage(page+1,true);$("prev-top").onclick=()=>changePage(page-1);$("next-top").onclick=()=>changePage(page+1);$("page-jump").onchange=()=>changePage(Number($("page-jump").value));$("import").onchange=async e=>{const file=e.target.files[0];if(!file)return;try{const imported=validate(JSON.parse(await file.text()));refreshGeneration++;clearRefreshTimer();refreshing=false;autoOnline=false;pendingData=null;install(imported,true);setNotice("本機匯入的歷史資料")}catch(err){setNotice(err.message)}};for(let m=5;m<=120;m+=5){const option=node("option",m+" 分鐘");option.value=m;$("rank-minutes").append(option)}
 $("rank-minutes").value=rankMinutes;$("rank-minutes").onchange=()=>{rankMinutes=Number($("rank-minutes").value);if(data){rankDelta=A.rankChanges(data,tracks,rankMinutes);render()}};
 load();
 // Expire activity automatically even when the browser remains on the page.

@@ -42,7 +42,15 @@ def main():
             filename = f"{day}-{revision}.json.gz"
             export([path], history/filename, limit=None, sample=False)
             manifest.append({"day": day, "file": filename})
-        export(paths,dest/"data/latest.json",limit=24,sample=False)
+        latest_path = dest / "data/latest.json"
+        export(paths, latest_path, limit=24, sample=False)
+        # Tiny version check: clients only fetch the full rankings for a new capture.
+        latest_data = json.loads(latest_path.read_text(encoding="utf-8"))
+        snapshot = latest_data["snapshots"][-1]
+        (dest / "data/latest-meta.json").write_text(json.dumps({
+            "format": 1, "season": latest_data["season"],
+            "start": snapshot["start"], "end": snapshot["end"],
+        }, separators=(",", ":")), encoding="utf-8")
         (history/"index.json").write_text(json.dumps({"format":1,"season":season,"days":manifest},separators=(",",":")), encoding="utf-8")
 
 if __name__=="__main__":

@@ -1,0 +1,16 @@
+"use strict";
+const assert=require("node:assert/strict"),R=require("../docs/refresh");
+const base=Date.parse("2026-12-30T10:00:00Z"),minute=60000;
+const snap={season:158,snapshots:[{start:new Date(base-45000).toISOString(),end:new Date(base).toISOString()}]};
+const stamp=R.stamp(snap);
+assert.equal(R.due(stamp),base+4*minute);
+assert.equal(R.nextDelay(stamp,base),4*minute);
+assert.equal(R.nextDelay(stamp,base+4*minute),15000);
+assert.equal(R.nextDelay(stamp,base+6*minute),60000);
+assert.equal(R.nextDelay(stamp,base+14*minute),120000);
+assert.equal(R.nextDelay(null,base),60000);
+assert.equal(R.compare(stamp,R.stamp({...snap,season:157})),1);
+assert.equal(R.compare(stamp,R.stamp(snap)),0);
+assert.equal(R.stamp({season:158,snapshots:[{start:"bad",end:"bad"}]}),null);
+assert.equal(R.compare(R.stamp({season:158,start:snap.snapshots[0].start,end:snap.snapshots[0].end},true),stamp),0);
+console.log("Smart refresh cadence, backoff, version ordering and metadata passed");

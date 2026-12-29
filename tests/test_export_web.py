@@ -55,6 +55,10 @@ class ArchiveExportTest(unittest.TestCase):
                     with gzip.open(root/"dist/data/history"/d["file"],"rt") as fp:
                         self.assertEqual(len(json.load(fp)["snapshots"]),1)
                 self.assertEqual(len(json.loads((root/"dist/data/latest.json").read_text())["snapshots"]),2)
+                latest=json.loads((root/"dist/data/latest.json").read_text())
+                meta=json.loads((root/"dist/data/latest-meta.json").read_text())
+                self.assertEqual(meta, {"format":1,"season":latest["season"],
+                    "start":latest["snapshots"][-1]["start"],"end":latest["snapshots"][-1]["end"]})
             finally:
                 os.chdir(before)
 
