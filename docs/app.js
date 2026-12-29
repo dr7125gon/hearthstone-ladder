@@ -1,6 +1,6 @@
 "use strict";
 const $=id=>document.getElementById(id),A=window.LadderAnalysis,PAGE=100;
-let data=null,limit=100,onlyWatch=false,onlyActive=false,activeFilterSignature='',page=1,analysis=new Map(),names=[],tracks=null,byId=new Map(),selected=new Set(),topScope=new Set(),rankMinutes=15,rankDelta={changes:new Map(),baseline:null},watch=[],watched=new Map(),profileId=null;
+let data=null,limit=100,onlyWatch=false,activityFilter='all',activeFilterSignature='',page=1,analysis=new Map(),names=[],tracks=null,byId=new Map(),selected=new Set(),topScope=new Set(),rankMinutes=15,rankDelta={changes:new Map(),baseline:null},watch=[],watched=new Map(),profileId=null;
 let historyState=null,historyRequest=0;
 let archiveEnabled=false,profileStats=new Map(),opponentCache=new Map(),archiveGeneration=0,profileRecord=null;
 try{watch=JSON.parse(localStorage.getItem("ladder.watch.v2")||"null")||JSON.parse(localStorage.getItem("ladder.watch.v1")||"[]").map(name=>({name,rank:null,season:null}));if(!Array.isArray(watch))watch=[]}catch{}
@@ -18,10 +18,11 @@ function recentLabel(v){const n=A.recentEstimate(v,referenceTime());return n===n
 function getStatus(id,record=analysis.get(id)){if(!data||!byId.has(id))return "";if(byId.get(id).stale)return "資料缺失";const status=A.status(record,referenceTime());return ["活躍中","疑似活躍"].includes(status)?status:""}
 function markStatus(element,id){element.dataset.activityId=String(id);return element}
 function markRecent(element,id){element.dataset.recentId=String(id);return element}
-function filteredRows(){const q=$("search").value.trim().toLowerCase();return tracks.display.filter(p=>(!onlyWatch||watched.has(p.id))&&(!onlyActive||getStatus(p.id)==="活躍中")&&(!q||names[p.name].toLowerCase().includes(q)))}
+function matchesActivity(id){if(activityFilter==="all")return true;const status=getStatus(id);return status==="活躍中"||(activityFilter==="inclusive"&&status==="疑似活躍")}
+function filteredRows(){const q=$("search").value.trim().toLowerCase();return tracks.display.filter(p=>(!onlyWatch||watched.has(p.id))&&matchesActivity(p.id)&&(!q||names[p.name].toLowerCase().includes(q)))}
 function updateActivityClock(){
  if(!data||data.sample)return;
- if(onlyActive&&filteredRows().map(p=>p.id).join(",")!==activeFilterSignature){render();return}
+ if(activityFilter!=="all"&&filteredRows().map(p=>p.id).join(",")!==activeFilterSignature){render();return}
  const record=(id,el)=>el.dataset.profileStatus==="true"||el.dataset.profileRecent==="true"?profileRecord:analysis.get(id);
  for(const el of document.querySelectorAll("[data-activity-id]")){
   const id=Number(el.dataset.activityId),status=getStatus(id,record(id,el));el.textContent=status;
@@ -48,11 +49,11 @@ function render(){
  $("scope").textContent="即時分析前 "+topScope.size.toLocaleString()+" 名";
  $("rank-change-heading").textContent="近 "+rankMinutes+" 分鐘";const base=rankDelta.baseline;
  $("rank-baseline").textContent=base?"":"缺少比較快照";
- $("watch-only").setAttribute("aria-pressed",String(onlyWatch));$("active-only").setAttribute("aria-pressed",String(onlyActive));const q=$("search").value.trim().toLowerCase();
- const rows=filteredRows();activeFilterSignature=onlyActive?rows.map(p=>p.id).join(","):"";
+ $("watch-only").setAttribute("aria-pressed",String(onlyWatch));$("active-only").setAttribute("aria-pressed",String(activityFilter==="active"));$("active-inclusive").setAttribute("aria-pressed",String(activityFilter==="inclusive"));const q=$("search").value.trim().toLowerCase();
+ const rows=filteredRows();activeFilterSignature=activityFilter!=="all"?rows.map(p=>p.id).join(","):"";
  const numPages=Math.max(1,Math.ceil(rows.length/PAGE));page=Math.min(page,numPages);$("rows").replaceChildren();
  for(const {id,rank,name:label,stale,snapshotIndex} of rows.slice((page-1)*PAGE,page*PAGE)){const tr=node("tr"),name=node("button",names[label],"name");name.setAttribute("aria-haspopup","dialog");name.onclick=()=>showProfile(id);const td=node("td");td.append(name);if(stale)td.append(node("div","舊資料 "+time(data.snapshots[snapshotIndex].end),"opponent-extra"));const st=stale?"資料缺失":selected.has(id)?getStatus(id):"",stTd=node("td");stTd.append(markStatus(node("span",st,"status "+(st==="活躍中"?"active":st==="疑似活躍"?"possible":"")),id));const v=analysis.get(id),evidence=markRecent(node("td",stale?"—":recentLabel(v)),id),starTd=node("td");starTd.append(star(id));const delta=node("td",deltaLabel(id),deltaClass(id));if(!rankDelta.changes.has(id))delta.title="無法確認此時間區間的排名";tr.append(node("td","#"+rank),td,delta,stTd,evidence,starTd);$("rows").append(tr)}
- if(!rows.length){const tr=node("tr"),td=node("td",onlyActive?"目前沒有符合條件的活躍玩家":"沒有符合條件的玩家");td.colSpan=6;tr.append(td);$("rows").append(tr)}
+ if(!rows.length){const tr=node("tr"),td=node("td",activityFilter!=="all"?"目前沒有符合條件的活躍玩家":"沒有符合條件的玩家");td.colSpan=6;tr.append(td);$("rows").append(tr)}
  $("page").textContent=page+" / "+numPages;$("page-top").textContent="/ "+numPages;$("page-jump").value=page;$("page-jump").max=numPages;
  for(const key of ["prev","prev-top"])$(key).disabled=page<=1;
  for(const key of ["next","next-top"])$(key).disabled=page>=numPages;
@@ -230,7 +231,7 @@ $("profile-close").onclick=()=>$("profile").close();
 $("profile").addEventListener("close",()=>{if(profileStats.get(profileId)?.status==="loading")profileStats.delete(profileId);profileId=null;profileRecord=null});
 $("profile").addEventListener("click",event=>{if(event.target===$("profile"))$("profile").close()});
 async function load(){try{const response=await fetch("data/latest.json",{cache:"no-store"});if(!response.ok)throw Error("找不到資料");install(await response.json())}catch(e){setNotice("無法載入快照："+e.message)}}
-$("watch-add").onclick=()=>{if(!data)return;const name=$("search").value.trim();if(!name||name.length>100)return;const matches=tracks.display.filter(p=>names[p.name]===name);if(matches.length===1){if(!watched.has(matches[0].id))toggle(matches[0].id);$("search").value="";page=1;render()}else if(matches.length>1){setNotice("請選擇對應玩家的星號。")}else{setNotice("找不到玩家")}};$("reload").onclick=load;$("apply").onclick=()=>{limit=Math.max(1,Math.min(2000,Math.trunc(Number($("limit").value)||100)));$("limit").value=limit;page=1;calculate()};$("search").oninput=()=>{page=1;render()};$("watch-only").onclick=()=>{onlyWatch=!onlyWatch;page=1;render()};$("active-only").onclick=()=>{onlyActive=!onlyActive;page=1;render()};$("prev").onclick=()=>changePage(page-1,true);$("next").onclick=()=>changePage(page+1,true);$("prev-top").onclick=()=>changePage(page-1);$("next-top").onclick=()=>changePage(page+1);$("page-jump").onchange=()=>changePage(Number($("page-jump").value));$("import").onchange=async e=>{const file=e.target.files[0];if(!file)return;try{install(JSON.parse(await file.text()),true);setNotice("本機匯入的歷史資料")}catch(err){setNotice(err.message)}};for(let m=5;m<=120;m+=5){const option=node("option",m+" 分鐘");option.value=m;$("rank-minutes").append(option)}
+$("watch-add").onclick=()=>{if(!data)return;const name=$("search").value.trim();if(!name||name.length>100)return;const matches=tracks.display.filter(p=>names[p.name]===name);if(matches.length===1){if(!watched.has(matches[0].id))toggle(matches[0].id);$("search").value="";page=1;render()}else if(matches.length>1){setNotice("請選擇對應玩家的星號。")}else{setNotice("找不到玩家")}};$("reload").onclick=load;$("apply").onclick=()=>{limit=Math.max(1,Math.min(2000,Math.trunc(Number($("limit").value)||100)));$("limit").value=limit;page=1;calculate()};$("search").oninput=()=>{page=1;render()};$("watch-only").onclick=()=>{onlyWatch=!onlyWatch;page=1;render()};$("active-only").onclick=()=>{activityFilter=activityFilter==="active"?"all":"active";page=1;render()};$("active-inclusive").onclick=()=>{activityFilter=activityFilter==="inclusive"?"all":"inclusive";page=1;render()};$("prev").onclick=()=>changePage(page-1,true);$("next").onclick=()=>changePage(page+1,true);$("prev-top").onclick=()=>changePage(page-1);$("next-top").onclick=()=>changePage(page+1);$("page-jump").onchange=()=>changePage(Number($("page-jump").value));$("import").onchange=async e=>{const file=e.target.files[0];if(!file)return;try{install(JSON.parse(await file.text()),true);setNotice("本機匯入的歷史資料")}catch(err){setNotice(err.message)}};for(let m=5;m<=120;m+=5){const option=node("option",m+" 分鐘");option.value=m;$("rank-minutes").append(option)}
 $("rank-minutes").value=rankMinutes;$("rank-minutes").onchange=()=>{rankMinutes=Number($("rank-minutes").value);if(data){rankDelta=A.rankChanges(data,tracks,rankMinutes);render()}};
 load();
 // Expire activity automatically even when the browser remains on the page.

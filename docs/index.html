@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="zh-Hant">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>亞服天梯觀測站</title><link rel="stylesheet" href="style.css?v=active-filter-v1"></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>亞服天梯觀測站</title><link rel="stylesheet" href="style.css?v=ladder-filters-v2"></head>
 <body>
 <main>
   <header><div><h1>亞服天梯觀測站</h1><p id="source">載入排行快照中…</p></div><button id="reload">重新載入</button></header>
@@ -11,8 +11,6 @@
     <label>排名變化區間<select id="rank-minutes" aria-label="排名變化區間"></select></label>
     <label>搜尋玩家<input id="search" type="search" placeholder="輸入名稱"></label>
     <button id="watch-add">加入特記戰力</button>
-    <button id="watch-only" aria-pressed="false">僅顯示特記戰力</button>
-    <button id="active-only" type="button" aria-pressed="false">僅顯示活躍中</button>
     <label class="import">匯入歷史快照 JSON<input id="import" type="file" accept=".json,application/json"></label>
   </section>
   <section class="metrics">
@@ -22,6 +20,11 @@
   <section class="panel" id="search-results" hidden><h2>全榜搜尋結果</h2><div id="matches"></div></section>
   <section class="panel" id="ladder-panel">
     <div class="heading"><h2>即時天梯</h2><div id="scope"></div></div>
+    <div class="ladder-filters" role="group" aria-label="排行榜篩選">
+      <button id="active-only" type="button" aria-pressed="false">活躍中</button>
+      <button id="active-inclusive" type="button" aria-pressed="false">活躍＋疑似</button>
+      <button id="watch-only" type="button" aria-pressed="false">特記戰力</button>
+    </div>
     <div class="ladder-controls">
       <div id="rank-baseline" class="rank-baseline" role="status"></div>
       <nav class="pagination pagination-top" aria-label="排行榜頂部分頁">
@@ -51,5 +54,5 @@
     </div>
   </div>
 </dialog>
-<script src="analysis.js?v=active-filter-v1"></script><script src="app.js?v=active-filter-v1"></script>
+<script src="analysis.js?v=ladder-filters-v2"></script><script src="app.js?v=ladder-filters-v2"></script>
 </body></html>

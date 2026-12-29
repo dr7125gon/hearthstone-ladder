@@ -61,3 +61,10 @@ select{font:inherit;color:inherit;background:#101725;border:1px solid var(--line
 .snapshot-gap{color:var(--gold)}
 .snapshot-ok{color:var(--accent)}
 @media(max-width:480px){.snapshot-table td,.snapshot-table th{font-size:12px;padding:9px 6px}.snapshot-metric{padding:15px}}
+
+
+/* Quick filters next to the leaderboard, not global analysis settings. */
+.ladder-filters{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px;align-items:center}
+.ladder-filters button{padding:8px 13px;font-size:13px;background:#101725}
+.ladder-filters button[aria-pressed=true]{background:#263b3c;color:var(--accent);border-color:var(--accent);font-weight:650}
+.ladder-filters #active-inclusive[aria-pressed=true],.ladder-filters #watch-only[aria-pressed=true]{background:#383126;color:var(--gold);border-color:var(--gold)}
