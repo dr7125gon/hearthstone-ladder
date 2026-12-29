@@ -243,13 +243,16 @@ function rankChangeHistory(history){
  return changes;
 }
 // Fixed recent window, independent of the number of snapshots loaded.
-function recentCount(record,reference,minutes=90){
+function recentCount(record,reference,minutes=60){
  const since=reference-minutes*60000;
  if(!record?.lastObservation||Date.parse(record.lastObservation)<since)return null;
  return record.events.filter(at=>Date.parse(at)>=since&&Date.parse(at)<=reference).length;
 }
-function recentPossibleCount(record,reference,minutes=90){
+function recentPossibleCount(record,reference,minutes=60){
  const since=reference-minutes*60000;return (record?.possibleEvents||[]).filter(at=>Date.parse(at)>=since&&Date.parse(at)<=reference).length;
+}
+function recentEstimate(record,reference,minutes=60){
+ const count=recentCount(record,reference,minutes);return count===null?null:count+recentPossibleCount(record,reference,minutes);
 }
 function taipeiDay(at){
  return new Date(Date.parse(at)+8*3600000).toISOString().slice(0,10);
@@ -332,6 +335,6 @@ function inferOpponents(data,tracks,id,maxCandidates=3){
  }
  return result;
 }
-const api={pairDistance,pairInterval,recentPossibleCount,inferOpponents,summarizeActivity,recentCount,taipeiDay,monthlyActivity,rankChangeHistory,uniqRanks,compare,analyze,status,nearby,link,buildTracks,analyzeTracks,resolveWatch,rankChanges};
+const api={recentEstimate,pairDistance,pairInterval,recentPossibleCount,inferOpponents,summarizeActivity,recentCount,taipeiDay,monthlyActivity,rankChangeHistory,uniqRanks,compare,analyze,status,nearby,link,buildTracks,analyzeTracks,resolveWatch,rankChanges};
 if(typeof module!=="undefined"&&module.exports)module.exports=api;else root.LadderAnalysis=api;
 })(typeof window!=="undefined"?window:globalThis);

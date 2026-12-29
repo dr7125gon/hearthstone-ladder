@@ -11,7 +11,7 @@ function install(d,imported=false){data=validate(d);archiveEnabled=!imported&&!d
 function resolve(refresh=false){watched=new Map();watch.forEach((w,i)=>{const p=A.resolveWatch(w,{...tracks,latest:tracks.display},names,data.season);if(!p||watched.has(p.id))return;watched.set(p.id,i);if(refresh&&!p.stale){w.name=names[p.name];w.rank=p.rank;w.season=data.season}});if(refresh)persist()}
 function staleNotice(){if(!data||data.sample)return "";const age=Math.floor((Date.now()-Date.parse(data.snapshots.at(-1).end))/60000);return age>=20?"資料過舊：距最新快照已 "+age+" 分鐘，活動狀態僅供參考。":""}
 function referenceTime(){return data.sample?Date.parse(data.snapshots.at(-1).end):Date.now()}
-function recentLabel(v){const now=referenceTime(),n=A.recentCount(v,now),p=A.recentPossibleCount(v,now);return n===null?"—":String(n)+(p?" + "+p+"?":"")}
+function recentLabel(v){const n=A.recentEstimate(v,referenceTime());return n===null?"—":n+" 場"}
 function getStatus(id,record=analysis.get(id)){if(!data||!byId.has(id))return "未知";if(byId.get(id).stale)return "資料缺失";return A.status(record,data.sample?Date.parse(data.snapshots.at(-1).end):Date.now())}
 function calculate(refresh=false){if(!data)return;resolve(refresh);topScope=new Set(tracks.latest.slice(0,limit).map(p=>p.id));selected=new Set(topScope);for(const id of watched.keys())selected.add(id);analysis=A.analyzeTracks(data,tracks,selected);render()}
 function toggle(id){const p=byId.get(id);if(!p)return;if(watched.has(id))watch.splice(watched.get(id),1);else watch.push({name:names[p.name],rank:p.rank,season:data.season});persist();calculate()}
@@ -22,7 +22,7 @@ function changePage(n,scroll=false){if(!data)return;page=Math.max(1,Math.trunc(n
 function render(){
  if(!data)return;const last=data.snapshots.at(-1);
  $("source").textContent="賽季 "+data.season+" / "+last.ranks.length.toLocaleString()+" 名已載入 / "+data.snapshots.length+" 份快照";
- $("notice").textContent=staleNotice()||(last.consistency==="prefix_double_checked_not_atomic"&&last.ranks.length<Math.min(last.total,last.limit)?"本次僅救援前 "+last.ranks.length+" 名；後段顯示先前紀錄（非即時排名），不推算本次活動。":"")||(data.sample?"歷史實測樣本（非即時資料）。只有一份快照時無法辨識活動。":"活動次數為推估區間數；「+ N?」為另有 N 次可能活動。未偵測不代表離線。");
+ $("notice").textContent=staleNotice()||(last.consistency==="prefix_double_checked_not_atomic"&&last.ranks.length<Math.min(last.total,last.limit)?"本次僅救援前 "+last.ranks.length+" 名；後段顯示先前紀錄（非即時排名），不推算本次活動。":"")||(data.sample?"歷史實測樣本（非即時資料）。只有一份快照時無法辨識活動。":"活動場次為排行榜變動及可能對局的合計推估，並非實際對局紀錄。未偵測不代表離線。");
  $("latest").textContent=time(last.end);$("count").textContent=topScope.size.toLocaleString();$("active").textContent=[...topScope].filter(id=>getStatus(id)==="活躍中").length;$("watched").textContent=watch.length;
  $("scope").textContent="即時分析前 "+topScope.size.toLocaleString()+" 名；特記戰力另行追蹤";
  $("rank-change-heading").textContent="近 "+rankMinutes+" 分鐘";const base=rankDelta.baseline;
@@ -117,7 +117,7 @@ function showProfile(id){
  const v=analysis.get(id)||A.analyzeTracks(data,tracks,new Set([id])).get(id);
  const box=$("profile-data");box.replaceChildren();
  const summary=node("div",undefined,"profile-grid");
- const metrics=[[p.stale?"上次觀測排名":"目前排名","#"+p.rank],["活動狀態",getStatus(id,v)],["近 90 分鐘活動",p.stale?"—":recentLabel(v)],["最近偵測",v?.last?time(v.last):"—"],["最近可能活動",v?.lastPossible?time(v.lastPossible):"—"],["近 "+rankMinutes+" 分鐘排名變化",deltaLabel(id)]];
+ const metrics=[[p.stale?"上次觀測排名":"目前排名","#"+p.rank],["活動狀態",getStatus(id,v)],["近 60 分鐘活動",p.stale?"—":recentLabel(v)],["最近偵測",v?.last?time(v.last):"—"],["最近可能活動",v?.lastPossible?time(v.lastPossible):"—"],["近 "+rankMinutes+" 分鐘排名變化",deltaLabel(id)]];
  for(const [label,value] of metrics){const item=node("div",undefined,"profile-stat");item.append(node("span",label),node("strong",value));summary.append(item)}
  box.append(summary);if(p.stale)box.append(node("p","此排名區段本次未成功抓取；上次觀測 "+time(data.snapshots[p.snapshotIndex].end),"profile-rank-baseline"));const stale=staleNotice();if(stale)box.append(node("p",stale,"profile-rank-baseline"));
  const actions=node("div",undefined,"profile-actions"),watchButton=node("button",watched.has(id)?"★ 移除特記戰力":"☆ 加入特記戰力","profile-watch");watchButton.onclick=()=>{toggle(id);$("profile-data").querySelector(".profile-watch")?.focus({preventScroll:true})};actions.append(watchButton);box.append(actions);

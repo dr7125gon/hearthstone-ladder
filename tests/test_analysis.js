@@ -136,8 +136,8 @@ async function testMonthly(){
  assert.equal(result.total,3);assert.equal(result.unresolved,false);
  const t=A.buildTracks(later),r=A.analyzeTracks(later,t,new Set([t.latest[0].id])).get(t.latest[0].id);
  assert.equal(A.recentCount(r,Date.parse("2026-12-28T16:30:00Z")),1);
- assert.equal(A.recentCount(r,Date.parse("2026-12-28T17:39:00Z")),1);
- assert.equal(A.recentCount(r,Date.parse("2026-12-28T17:39:01Z")),null);
+ assert.equal(A.recentCount(r,Date.parse("2026-12-28T17:09:00Z")),1);
+ assert.equal(A.recentCount(r,Date.parse("2026-12-28T17:09:01Z")),null);
  // An interval outside 12 minutes does not imply a game.
  const gap={names:earlier.names,snapshots:[s("2026-12-28T15:00:00Z",[1,2,0,3])]};
  const g=await A.monthlyActivity(anchor,1,["x"],async()=>gap,"2026-12");
@@ -261,3 +261,9 @@ A.monthlyActivity({snapshot:resumed.snapshots[2],names:["A","B","C","D","E","F"]
  assert.equal(result.observations,0);assert.equal(result.unresolved,false);
  console.log("Partial rescue, stale display and missing lower observations passed");
 }).catch(e=>{console.error(e);process.exitCode=1});
+
+// Recent estimate combines confirmed and possible intervals, within exactly 60 minutes.
+const recentFixture={lastObservation:"2026-12-29T01:00:00Z",events:["2026-12-29T00:00:00Z","2026-12-29T00:01:00Z","2026-12-29T00:30:00Z"],possibleEvents:["2026-12-29T00:20:00Z","2026-12-28T23:59:59Z","2026-12-29T01:00:01Z"]};
+assert.equal(A.recentEstimate(recentFixture,Date.parse("2026-12-29T01:00:00Z")),4);
+assert.equal(A.recentEstimate(recentFixture,Date.parse("2026-12-29T02:00:01Z")),null);
+assert.equal(A.recentEstimate(null,Date.parse("2026-12-29T01:00:00Z")),null);
