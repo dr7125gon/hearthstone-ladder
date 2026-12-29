@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from dataclasses import replace
 
-from collector import SnapshotDrift, CaptureError, Page, Snapshot, collect, parse_page, save_snapshot, read_rows, prune_candidates
+from collector import rescue_prefix, RecoverableCaptureError, SnapshotDrift, CaptureError, Page, Snapshot, collect, parse_page, save_snapshot, read_rows, prune_candidates
 
 
 def fake_data(page, total=51, season=158):
@@ -104,6 +104,50 @@ class Tests(unittest.TestCase):
                 main()
             self.assertEqual(capture.call_count, 1)
             save.assert_not_called()
+
+    def test_prefix_rescue_only_after_two_full_failures(self):
+        from unittest.mock import patch
+        from collector import main
+        snap = rescue_prefix(FakeClient(total=100), 100)
+        with patch("sys.argv", ["collector", "collect", "--limit", "100", "--drift-retries", "1", "--rescue-prefix"]), patch("collector.collect", side_effect=SnapshotDrift("drift")) as full, patch("collector.rescue_prefix", return_value=snap) as rescue, patch("collector.save_snapshot") as save, patch("collector.time.sleep"):
+            main()
+            self.assertEqual(full.call_count, 2)
+            rescue.assert_called_once()
+            self.assertIs(save.call_args.args[1], snap)
+        with patch("sys.argv", ["collector", "collect", "--limit", "100", "--drift-retries", "1", "--rescue-prefix"]), patch("collector.collect", side_effect=[RecoverableCaptureError("transient"), snap]), patch("collector.rescue_prefix") as rescue, patch("collector.save_snapshot"), patch("collector.time.sleep"):
+            main()
+            rescue.assert_not_called()
+
+    def test_rescue_keeps_only_verified_prefix(self):
+        class BadMiddle(FakeClient):
+            def get(self, page, season, limit):
+                if page == 6:
+                    raise RecoverableCaptureError("temporary read failure")
+                return super().get(page, season, limit)
+        snap = rescue_prefix(BadMiddle(total=400), 400)
+        self.assertEqual(len(snap.names), 100)
+        self.assertEqual(snap.consistency, "prefix_double_checked_not_atomic")
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d)/"day.sqlite"
+            save_snapshot(path, snap)
+            self.assertEqual(len(read_rows(path)), 100)
+        class HardMiddle(BadMiddle):
+            def get(self, page, season, limit):
+                if page == 6:
+                    raise CaptureError("HTTP 429; stop")
+                return super().get(page, season, limit)
+        with self.assertRaises(CaptureError):
+            rescue_prefix(HardMiddle(total=400), 400)
+
+    def test_rescue_rejects_changed_boundary(self):
+        class MovingBoundary(FakeClient):
+            def get(self, page, season, limit):
+                p = super().get(page, season, limit)
+                if page == 4 and self.counts[page] > 2:
+                    return replace(p, rows=((76, "changed"),)+p.rows[1:])
+                return p
+        with self.assertRaises(SnapshotDrift):
+            rescue_prefix(MovingBoundary(total=300), 300)
 
     def test_missing_page_rejected(self):
         with self.assertRaises(CaptureError):

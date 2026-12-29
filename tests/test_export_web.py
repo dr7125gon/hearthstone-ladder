@@ -76,3 +76,15 @@ class ArchiveExportTest(unittest.TestCase):
             self.assertEqual([s["limit"] for s in d["snapshots"]],[2000,2000])
             self.assertEqual(len(d["names"]),2000)
             self.assertNotIn("P2001",d["names"])
+
+    def test_partial_metadata_export(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/"day.sqlite"
+            t="2026-12-29T10:00:00+00:00"
+            save_snapshot(path,Snapshot(158,(158,157),t,t,2000,("A","B"),2000,8,"prefix_double_checked_not_atomic"))
+            out=Path(tmp)/"latest.json"
+            export([path],out)
+            snap=json.loads(out.read_text())["snapshots"][0]
+            self.assertEqual(snap["consistency"],"prefix_double_checked_not_atomic")
+            self.assertEqual(len(snap["ranks"]),2)
+            self.assertEqual(snap["limit"],2000)

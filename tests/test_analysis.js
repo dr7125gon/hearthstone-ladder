@@ -243,3 +243,21 @@ ar=A.analyzeTracks(weakFixture,ot,new Set([ot.rows[1][0]])).get(ot.rows[1][0]);
 assert.equal(ar.count,0);assert.equal(ar.possibleEvents.length,1);
 assert.equal(A.inferOpponents(weakFixture,ot,ot.rows[1][0]).get(weakFixture.snapshots[1].end).possible,true);
 console.log("Rank weighting, one-to-one assignment, quiet partners and weak gaps passed");
+
+// Partial rescue preserves high observations, never treats stale tail as a new observation.
+const prefix=snap([2,0,1],1);
+Object.assign(prefix,{consistency:"prefix_double_checked_not_atomic",total:6,limit:6});
+const partialFixture={snapshots:[snap([0,1,2,3,4,5],0),prefix]};
+let pt=A.buildTracks(partialFixture);
+assert.equal(pt.latest.length,3);
+assert.equal(pt.display.length,6);
+assert.equal(pt.display[3].stale,true);
+assert.equal(A.analyzeTracks(partialFixture,pt,new Set([pt.display[3].id])).get(pt.display[3].id).observations,0);
+const resumed={snapshots:[...partialFixture.snapshots,snap([2,0,1,3,4,5],2)]};
+pt=A.buildTracks(resumed);
+assert.equal(pt.rows[0][3],pt.rows[2][3]);
+assert.equal(A.analyzeTracks(resumed,pt,new Set([pt.rows[2][3]])).get(pt.rows[2][3]).observations,0);
+A.monthlyActivity({snapshot:resumed.snapshots[2],names:["A","B","C","D","E","F"]},4,["2026-12-28"],async()=>({...resumed,names:["A","B","C","D","E","F"]}),"2026-12").then(result=>{
+ assert.equal(result.observations,0);assert.equal(result.unresolved,false);
+ console.log("Partial rescue, stale display and missing lower observations passed");
+}).catch(e=>{console.error(e);process.exitCode=1});

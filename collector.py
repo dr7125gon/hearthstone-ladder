@@ -36,7 +36,11 @@ class CaptureError(RuntimeError):
     pass
 
 
-class SnapshotDrift(CaptureError):
+class RecoverableCaptureError(CaptureError):
+    """Transient source/read failure; retry a full capture, then rescue."""
+
+
+class SnapshotDrift(RecoverableCaptureError):
     """Expected source movement during capture; discard and wait for next interval."""
 
 
@@ -70,7 +74,7 @@ def parse_page(data: dict, page: int, season: int | None, limit: int) -> Page:
         first = (page - 1) * PAGE_SIZE + 1
         expected = tuple(range(first, min(page * PAGE_SIZE, total) + 1))
         if tuple(r for r, _ in rows) != expected:
-            raise CaptureError(f"Page {page}: incomplete/noncontiguous ranks")
+            raise RecoverableCaptureError(f"Page {page}: incomplete/noncontiguous ranks")
         if any(not isinstance(n, str) or not n.strip() for _, n in rows):
             raise CaptureError(f"Page {page}: invalid player name")
         return Page(actual, seasons, total, tuple((rank, name) for rank, name in rows if rank <= limit))
@@ -97,10 +101,10 @@ class Client:
                 slot = max(now, self.next_request)
                 self.next_request = slot + 1 / self.rps
             if slot >= self.deadline or self.cancelled.wait(max(0, slot - now)):
-                raise CaptureError("Capture time budget exceeded/cancelled")
+                raise RecoverableCaptureError("Capture time budget exceeded/cancelled")
             remaining = self.deadline - time.monotonic()
             if remaining <= 0:
-                raise CaptureError("Capture time budget exceeded")
+                raise RecoverableCaptureError("Capture time budget exceeded")
             query = {"region": REGION, "leaderboardId": MODE, "page": page}
             if season is not None:
                 query["seasonId"] = season
@@ -120,17 +124,17 @@ class Client:
                         if len(raw) > MAX_RESPONSE:
                             raise CaptureError("Decompressed response too large")
                     if time.monotonic() > self.deadline:
-                        raise CaptureError("Capture time budget exceeded")
+                        raise RecoverableCaptureError("Capture time budget exceeded")
                     return parse_page(json.loads(raw), page, season, limit)
             except urllib.error.HTTPError as e:
                 if e.code in (403, 429):
                     self.cancelled.set()
                     raise CaptureError(f"HTTP {e.code}; stop, Retry-After={e.headers.get('Retry-After', 'not provided')}") from e
                 if e.code not in (500, 502, 503, 504) or attempt:
-                    raise CaptureError(f"Page {page}: HTTP {e.code}") from e
+                    raise (RecoverableCaptureError if e.code in (500, 502, 503, 504) else CaptureError)(f"Page {page}: HTTP {e.code}") from e
             except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError) as e:
                 if attempt:
-                    raise CaptureError(f"Page {page}: {e}") from e
+                    raise RecoverableCaptureError(f"Page {page}: {e}") from e
             if self.cancelled.wait(2):
                 raise CaptureError("Capture cancelled")
         raise CaptureError("Request failed")
@@ -146,6 +150,7 @@ class Snapshot:
     names: tuple[str, ...]
     limit: int
     requests: int
+    consistency: str = "boundary_checked_not_atomic"
 
     @property
     def day(self):
@@ -191,18 +196,30 @@ def collect(client, limit: int, workers: int = 2) -> Snapshot:
                     done, _ = cf.wait(pending, return_when=cf.FIRST_COMPLETED)
                     # Resolve completed requests before checking drift, so
                     # an HTTP denial in the same batch is not retried.
-                    completed = [(pending.pop(f), f.result()) for f in done]
+                    completed = []
+                    failure = None
+                    for f in done:
+                        page = pending.pop(f)
+                        try:
+                            completed.append((page, f.result()))
+                        except RecoverableCaptureError as exc:
+                            failure = exc
+                    if failure:
+                        raise failure
                     for page, value in completed:
                         validate(value)
                         pages[page] = value
                     fill()
                 if batch_end < n_pages:
                     check_boundary(1)
-            except SnapshotDrift:
+            except RecoverableCaptureError:
                 # Let already-issued requests finish and surface hard errors
                 # before deciding that a clean retry is safe.
                 for f in pending:
-                    f.result()
+                    try:
+                        f.result()
+                    except RecoverableCaptureError:
+                        pass
                 raise
             except BaseException:
                 client.cancelled.set()
@@ -217,6 +234,54 @@ def collect(client, limit: int, workers: int = 2) -> Snapshot:
         raise CaptureError("Missing/noncontiguous final ranks")
     return Snapshot(first.season, first.seasons, started, utc_now(), first.total,
                     tuple(n for _, n in rows), limit, client.requests)
+
+
+def rescue_prefix(client, limit: int) -> Snapshot:
+    """Fresh, bounded top-first rescue. Two equal reads per group, including
+    the preceding boundary page; stop at first uncertain group. Not atomic."""
+    started = utc_now()
+    first = client.get(1, None, limit)
+    count = min(first.total, limit)
+    n_pages = math.ceil(count / PAGE_SIZE)
+    if not n_pages:
+        raise SnapshotDrift("Empty leaderboard during rescue")
+    accepted = {}
+    def read(i):
+        p = client.get(i, first.season, limit)
+        if p.season != first.season or p.seasons[:2] != first.seasons[:2]:
+            raise CaptureError("Season changed during rescue")
+        if min(p.total, limit) != count:
+            raise SnapshotDrift("Tracked population changed during rescue")
+        return p
+    for lo in range(1, n_pages + 1, 4):
+        hi = min(lo + 3, n_pages)
+        indices = range(max(1, lo - 1), hi + 1)
+        try:
+            a = {i: read(i) for i in indices}
+            b = {i: read(i) for i in indices}
+            if lo > 1 and (a[lo-1].rows != accepted[lo-1].rows or
+                           b[lo-1].rows != accepted[lo-1].rows):
+                # Boundary changed: do not retain the preceding group either.
+                for i in range(max(1, lo-4), lo):
+                    accepted.pop(i, None)
+                raise SnapshotDrift("Rescue boundary changed")
+            if any(a[i].rows != b[i].rows for i in indices):
+                raise SnapshotDrift("Unstable rescue group")
+        except RecoverableCaptureError as exc:
+            print(f"Rescue stopped at rank {(lo-1)*PAGE_SIZE+1}: {exc}", flush=True)
+            break
+        accepted.update({i: b[i] for i in range(lo, hi + 1)})
+        # Prioritize the high end: stop extending after a bounded time budget.
+        if client.cancelled.is_set():
+            raise CaptureError("Rescue cancelled")
+    if not accepted:
+        raise SnapshotDrift("No reliably observed prefix")
+    rows = tuple(row for i in sorted(accepted) for row in accepted[i].rows)
+    if tuple(r for r, _ in rows) != tuple(range(1, len(rows)+1)):
+        raise CaptureError("Invalid rescued prefix")
+    return Snapshot(first.season, first.seasons, started, utc_now(), first.total,
+                    tuple(n for _, n in rows), limit, client.requests,
+                    "prefix_double_checked_not_atomic")
 
 
 SCHEMA = """
@@ -263,7 +328,7 @@ def save_snapshot(path: Path, snap: Snapshot):
             duplicates = sum(c - 1 for c in Counter(snap.names).values() if c > 1)
             db.execute("INSERT INTO snapshots VALUES (?,?,?,?,?,?,?,?,?,?)",
                        (snap.started, snap.finished, snap.season, snap.total, len(snap.names),
-                        snap.limit, snap.requests, duplicates, "boundary_checked_not_atomic", digest))
+                        snap.limit, snap.requests, duplicates, snap.consistency, digest))
         if db.execute("PRAGMA quick_check").fetchone()[0] != "ok":
             raise CaptureError("SQLite quick_check failed")
 
@@ -309,6 +374,7 @@ def main():
     run.add_argument("--prune", action="store_true")
     run.add_argument("--skip-drift", action="store_true", help="Discard a moving leaderboard without pausing the next scheduled capture")
     run.add_argument("--drift-retries", type=int, choices=(0, 1), default=0, help="Retry a discarded mixed snapshot once with a fresh collection")
+    run.add_argument("--rescue-prefix", action="store_true", help="After full retry fails, independently verify a top-ranked prefix")
     show = sub.add_parser("show")
     show.add_argument("database", type=Path)
     show.add_argument("--started")
@@ -323,16 +389,25 @@ def main():
         p.error(f"GitHub production requires full {MAX_RANK} limit; test locally")
     if args.prune and not args.github:
         p.error("--prune is available with --github only")
+    if args.rescue_prefix and args.drift_retries != 1:
+        p.error("--rescue-prefix requires one full retry")
     for attempt in range(args.drift_retries + 1):
         client = Client(args.rps, budget=args.budget)
         try:
             snap = collect(client, args.limit, args.workers)
             break
-        except SnapshotDrift as exc:
+        except RecoverableCaptureError as exc:
             if attempt < args.drift_retries:
                 print(f"Snapshot attempt {attempt + 1} discarded: {exc}. Retrying from page 1.", flush=True)
                 time.sleep(1)
                 continue
+            if args.rescue_prefix:
+                try:
+                    snap = rescue_prefix(Client(args.rps, budget=45), args.limit)
+                    print(f"Rescued {len(snap.names)} ranks after two failed full captures.", flush=True)
+                    break
+                except RecoverableCaptureError as rescue_error:
+                    print(f"Prefix rescue also failed: {rescue_error}", flush=True)
             if not args.skip_drift:
                 raise
             message = (f"Snapshot skipped after {attempt + 1} attempt(s): {exc}. "
@@ -360,7 +435,7 @@ def main():
                       "source_total": snap.total, "tracked": len(snap.names),
                       "started_utc": snap.started, "finished_utc": snap.finished,
                       "requests": snap.requests, "path": str(path),
-                      "consistency": "boundary_checked_not_atomic"}, ensure_ascii=False))
+                      "consistency": snap.consistency}, ensure_ascii=False))
 
 
 if __name__ == "__main__":

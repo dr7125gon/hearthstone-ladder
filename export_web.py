@@ -14,12 +14,12 @@ def export(paths, output, limit=24, sample=False):
     for path in paths:
         with sqlite3.connect(f"file:{Path(path).resolve()}?mode=ro", uri=True) as db:
             names = dict(db.execute("SELECT id,display_name FROM names"))
-            rows = db.execute("SELECT s.started_utc,s.finished_utc,s.season,s.source_total,s.rank_limit,v.rank_count,v.payload,v.hash FROM snapshots s JOIN rank_vectors v ON s.vector_hash=v.hash ORDER BY s.started_utc DESC LIMIT ?", (limit if limit is not None else -1,)).fetchall()
-            for started, finished, season, total, rank_limit, count, payload, digest in rows:
+            rows = db.execute("SELECT s.started_utc,s.finished_utc,s.season,s.source_total,s.rank_limit,s.consistency,v.rank_count,v.payload,v.hash FROM snapshots s JOIN rank_vectors v ON s.vector_hash=v.hash ORDER BY s.started_utc DESC LIMIT ?", (limit if limit is not None else -1,)).fetchall()
+            for started, finished, season, total, rank_limit, consistency, count, payload, digest in rows:
                 raw = zlib.decompress(payload)
                 if hashlib.sha256(raw).hexdigest()!=digest:
                     raise ValueError("rank vector integrity failure")
-                entries.append((started,finished,season,total,min(rank_limit,MAX_RANK),[names[i] for i in struct.unpack(f"<{count}I",raw)[:MAX_RANK]]))
+                entries.append((started,finished,season,total,min(rank_limit,MAX_RANK),consistency,[names[i] for i in struct.unpack(f"<{count}I",raw)[:MAX_RANK]]))
     entries.sort(key=lambda row:row[0])
     if not entries:
         raise ValueError("No snapshots")
@@ -29,8 +29,8 @@ def export(paths, output, limit=24, sample=False):
         entries = entries[-limit:]
     names = {}
     result = []
-    for start, finish, _, total, rank_limit, rows in entries:
-        result.append({"start":start,"end":finish,"total":total,"limit":rank_limit,"ranks":[names.setdefault(n,len(names)) for n in rows]})
+    for start, finish, _, total, rank_limit, consistency, rows in entries:
+        result.append({"start":start,"end":finish,"total":total,"limit":rank_limit,"consistency":consistency,"ranks":[names.setdefault(n,len(names)) for n in rows]})
     output = Path(output)
     output.parent.mkdir(parents=True, exist_ok=True)
     payload = json.dumps({"format":1,"region":"AP","mode":"standard","season":season,"sample":sample,"names":list(names),"snapshots":result},ensure_ascii=False,separators=(",",":"))

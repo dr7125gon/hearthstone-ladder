@@ -79,20 +79,49 @@ function validInterval(previous,cur,max=12){
  const gap=(Date.parse(cur.end)-Date.parse(previous.end))/60000;
  return gap>0&&gap<=max&&Date.parse(cur.start)>=Date.parse(previous.end);
 }
+function isPartial(s){return s?.consistency==="prefix_double_checked_not_atomic"&&s.ranks.length<Math.min(s.total,s.limit)}
 function buildTracks(data){
  const snaps=data.snapshots,rows=[],transitions=[],histories=new Map();let nextId=0;
  for(let k=0;k<snaps.length;k++){
   const s=snaps[k],prior=snaps[k-1],valid=k>0&&validInterval(prior,s);
   const matching=k?link(prior.ranks,s.ranks,valid):null,tracks=[],renames=new Set();
+  // Reconnect lower ranks after a partial snapshot, without making an
+  // activity interval spanning the missing observation.
+  const recovered=new Map(),used=new Set(matching?[...matching.forward.keys()].map(i=>rows[k-1][i]):[]);
+  if(k&&isPartial(prior)){
+   let covered=prior.ranks.length;
+   for(let h=k-2;h>=0&&covered<s.ranks.length;h--){
+    const old=snaps[h];if(old.ranks.length<=covered)continue;
+    const bridge=link(old.ranks,s.ranks,false);
+    for(const [i,j] of bridge.forward){
+     const id=rows[h][i];
+     if(i<covered||matching.back.has(j)||recovered.has(j)||used.has(id))continue;
+     recovered.set(j,id);used.add(id);
+    }
+    covered=old.ranks.length;
+   }
+  }
   for(let j=0;j<s.ranks.length;j++){
-   const i=matching?.back.get(j),id=i===undefined?nextId++:rows[k-1][i];
+   const i=matching?.back.get(j),id=i===undefined?(recovered.get(j)??nextId++):rows[k-1][i];
    tracks.push(id);if(matching?.aliases.has(j))renames.add(id);
    if(!histories.has(id))histories.set(id,[]);
    histories.get(id).push({at:s.end,rank:j+1,name:s.ranks[j]});
   }
   rows.push(tracks);transitions.push({valid,weak:k>0&&validInterval(prior,s,20),renames});
  }
- return {rows,transitions,histories,latest:rows.at(-1).map((id,i)=>({id,rank:i+1,name:snaps.at(-1).ranks[i]}))};
+ const latest=rows.at(-1).map((id,i)=>({id,rank:i+1,name:snaps.at(-1).ranks[i],snapshotIndex:snaps.length-1}));
+ const display=latest.slice(),seen=new Set(latest.map(p=>p.id));
+ if(isPartial(snaps.at(-1))){
+  let covered=latest.length;
+  for(let h=snaps.length-2;h>=0;h--){
+   for(let i=covered;i<rows[h].length;i++){
+    const id=rows[h][i];if(seen.has(id))continue;
+    seen.add(id);display.push({id,rank:i+1,name:snaps[h].ranks[i],snapshotIndex:h,stale:true});
+   }
+   covered=Math.max(covered,rows[h].length);
+  }
+ }
+ return {rows,transitions,histories,latest,display};
 }
 // Rank gap is a relative ordering heuristic, not a probability. A larger
 // allowance at lower ranks reflects denser ranks without requiring an MMR model.
@@ -230,7 +259,7 @@ function taipeiDay(at){
 // name dictionaries. Stop on unresolved identity rather than guessing.
 async function monthlyActivity(anchor,rank,days,loadDay,month,onProgress=()=>{},cancelled=()=>false){
  const stats=new Map(),get=day=>{if(!stats.has(day))stats.set(day,{day,count:0,observations:0,unchangedWins:0,unchangedLosses:0,unchangedUnknown:0,possible:0,possibleUnchangedWins:0,possibleUnchangedLosses:0,possibleUnchangedUnknown:0});return stats.get(day)};
- let current=anchor.snapshot,currentNames=anchor.names,j=rank-1,unresolved=false,recent=new Map();
+ let current=anchor.snapshot,currentNames=anchor.names,j=rank-1,unresolved=false,recent=new Map(),missingObservation=false;
  if(taipeiDay(current.end).startsWith(month))get(taipeiDay(current.end));
  for(const day of days){
   if(cancelled())throw Error("已取消");
@@ -241,7 +270,9 @@ async function monthlyActivity(anchor,rank,days,loadDay,month,onProgress=()=>{},
    if(Date.parse(previous.end)>=Date.parse(current.end))continue;
    const observedDay=taipeiDay(current.end);
    if(!observedDay.startsWith(month))break;
-   const valid=validInterval(previous,current),weak=validInterval(previous,current,20);
+   if(isPartial(previous)&&j>=previous.ranks.length){missingObservation=true;recent.clear();continue}
+   const valid=!missingObservation&&validInterval(previous,current),weak=!missingObservation&&validInterval(previous,current,20);
+   missingObservation=false;
    // IDs only agree inside the same name dictionary.
    const before=previous.ranks.map(n=>daily.names[n]),after=current.ranks.map(n=>currentNames[n]);
    const matching=link(before,after,valid),i=matching.back.get(j);

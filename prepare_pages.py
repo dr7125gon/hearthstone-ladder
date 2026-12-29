@@ -38,7 +38,7 @@ def main():
                 raise RuntimeError("Expected daily archive missing")
             if day in days[-2:]:
                 paths.append(path)
-            revision = hashlib.sha256(f"rank-limit:{MAX_RANK}:".encode()+path.read_bytes()).hexdigest()[:16]
+            revision = hashlib.sha256(f"prefix-rescue-v1:rank-limit:{MAX_RANK}:".encode()+path.read_bytes()).hexdigest()[:16]
             filename = f"{day}-{revision}.json.gz"
             export([path], history/filename, limit=None, sample=False)
             manifest.append({"day": day, "file": filename})
