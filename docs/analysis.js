@@ -48,7 +48,13 @@ function analyze(data,selected){
  }
  return out;
 }
-function status(record,reference){if(!record||!record.observations)return "未知";const minutes=record.last?(reference-Date.parse(record.last))/60000:Infinity,possible=record.lastPossible?(reference-Date.parse(record.lastPossible))/60000:Infinity;return minutes<=45?"活躍中":minutes<=90||possible<=90?"疑似活躍":"未偵測"}
+const ACTIVE_MINUTES=45,SUSPECT_MINUTES=60,REVISION_MINUTES=30;
+function status(record,reference){
+ if(!record||!record.observations)return "";
+ const age=at=>{const minutes=(reference-Date.parse(at))/60000;return at&&minutes>=0?minutes:Infinity};
+ const strong=Math.min(age(record.last),age(record.lastCorroborated)),possible=age(record.lastPossible);
+ return strong<=ACTIVE_MINUTES?"活躍中":Math.min(strong,possible)<=SUSPECT_MINUTES?"疑似活躍":"";
+}
 // Rank proximity is deliberately conservative; no account identifier is exposed by Blizzard.
 function nearby(a,b){return Math.abs(a-b)<=Math.min(200,Math.max(20,Math.ceil(Math.min(a,b)*0.1)))}
 function positions(values){const m=new Map();values.forEach((id,i)=>{if(!m.has(id))m.set(id,[]);m.get(id).push(i)});return m}
@@ -175,22 +181,89 @@ function pairInterval(compared,renames,recent,at,weak=false){
  }
  return events;
 }
+// A simple adjacent exchange has exactly two one-player explanations.
+// Keep raw evidence immutable: subsequent observations may revise the
+// explanation, but an inferred assignment never becomes an independent anchor.
+function reviseSwaps(observations){
+ const edges=[],incident=new Map(),strong=new Map(),decisions=new Map(),window=REVISION_MINUTES*60000;
+ const add=(map,key,value)=>{if(!map.has(key))map.set(key,[]);map.get(key).push(value)};
+ for(const o of observations){
+  if(!o.valid)continue;
+  const stamp=Date.parse(o.at),byRank=new Map();
+  for(const [id,c] of o.compared){
+   if(o.renames.has(id))continue;
+   if(c.score>0)add(strong,id,stamp);
+   if(c.possible&&c.score===0&&Math.abs(c.from-c.to)===1)byRank.set(c.from,{id,...c});
+  }
+  for(const a of byRank.values()){
+   if(a.to!==a.from+1)continue;
+   const b=byRank.get(a.to);
+   if(!b||b.to!==a.from)continue;
+   const e={a:a.id,b:b.id,stamp,k:o.k};edges.push(e);add(incident,e.a,e);add(incident,e.b,e);
+  }
+ }
+ for(const e of edges){
+  const ids=[e.a,e.b],seen=new Set(ids),links=new Set();
+  // A bounded connected component around this exchange; unrelated exchanges
+  // are irrelevant. Large/complex components remain ambiguous.
+  for(let i=0;i<ids.length&&ids.length<=14;i++){
+   for(const f of incident.get(ids[i])||[]){
+    if(Math.abs(f.stamp-e.stamp)>window)continue;
+    links.add(f);
+    for(const id of [f.a,f.b])if(!seen.has(id)){seen.add(id);ids.push(id)}
+   }
+  }
+  if(ids.length>14)continue;
+  const index=new Map(ids.map((id,i)=>[id,i])),bit=id=>1<<index.get(id);
+  let anchors=0;
+  for(const id of ids)if((strong.get(id)||[]).some(t=>Math.abs(t-e.stamp)<=window))anchors|=bit(id);
+  // Repeated exchanges with the same person alone do not identify who played.
+  const masks=[...new Set([...links].map(f=>bit(f.a)|bit(f.b)))];
+  if(masks.length===1&&!anchors)continue;
+  let best=Infinity,all=0,any=0;
+  // Exact minimum additional active players over all feasible explanations.
+  // Known direct observations cost zero, not probabilistic weights.
+  for(let mask=0;mask<(1<<ids.length);mask++){
+   if((mask&anchors)!==anchors)continue;
+   let n=0,x=mask&~anchors;while(x){x&=x-1;n++}
+   if(n>best||masks.some(m=>!(m&mask)))continue;
+   if(n<best){best=n;all=mask;any=mask}else{all&=mask;any|=mask}
+  }
+  const winner=(all&bit(e.a))&&!(any&bit(e.b))?e.a:(all&bit(e.b))&&!(any&bit(e.a))?e.b:null;
+  if(winner===null)continue;
+  if(!decisions.has(e.k))decisions.set(e.k,new Map());
+  decisions.get(e.k).set(winner,"corroborated");
+  decisions.get(e.k).set(winner===e.a?e.b:e.a,"passive");
+ }
+ return decisions;
+}
 const modelCache=new WeakMap();
 function activityModel(data,tracks){
  if(modelCache.has(tracks))return modelCache.get(tracks);
- const intervals=[],recent=new Map();
+ const intervals=[],recent=new Map(),observations=[];
  for(let k=1;k<data.snapshots.length;k++){
   const t=tracks.transitions[k];if(!t.weak&&!t.valid)continue;
   const at=data.snapshots[k].end,compared=compare(tracks.rows[k-1],tracks.rows[k],new Set(tracks.rows[k-1]),true);
-  const events=pairInterval(compared,t.renames,recent,at,!t.valid);
-  intervals[k]={events,observed:new Set([...compared.keys()].filter(id=>!t.renames.has(id))),at};
-  // Do not let speculative pairings recursively create new activity.
-  if(t.valid)for(const [id,c] of compared)if(!t.renames.has(id)&&(c.score>0||c.possible))recent.set(id,Date.parse(at));
+  observations.push({k,at,compared,renames:t.renames,valid:t.valid});
+ }
+ const corrections=reviseSwaps(observations);
+ for(const o of observations){
+  const {k,at,renames,valid}=o,compared=new Map(o.compared),decisions=corrections.get(k)||new Map();
+  for(const [id,decision] of decisions){
+   const c=compared.get(id);
+   if(decision==="passive")compared.set(id,{...c,possible:false,outcome:undefined});
+   else compared.set(id,{...c,corroborated:true});
+  }
+  const events=pairInterval(compared,renames,recent,at,!valid);
+  intervals[k]={events,observed:new Set([...compared.keys()].filter(id=>!renames.has(id))),at};
+  // Only independent forced moves and remaining rank evidence seed later
+  // quiet-pair candidates. Inferred opponent pairings never refresh the seed.
+  if(valid)for(const [id,c] of compared)if(!renames.has(id)&&(c.score>0||c.possible))recent.set(id,Date.parse(at));
  }
  modelCache.set(tracks,intervals);return intervals;
 }
 function analyzeTracks(data,tracks,selected){
- const out=new Map([...selected].map(id=>[id,{count:0,last:null,observations:0,rankHistory:tracks.histories.get(id)||[],events:[],possibleEvents:[],lastPossible:null,lastObservation:null}]));
+ const out=new Map([...selected].map(id=>[id,{count:0,last:null,observations:0,rankHistory:tracks.histories.get(id)||[],events:[],possibleEvents:[],lastPossible:null,lastCorroborated:null,lastObservation:null}]));
  const intervals=activityModel(data,tracks);
  for(const interval of intervals){
   if(!interval)continue;
@@ -199,7 +272,7 @@ function analyzeTracks(data,tracks,selected){
    v.observations++;v.lastObservation=interval.at;
    const e=interval.events.get(id);if(!e)continue;
    if(e.score>0&&!e.weak){v.count++;v.last=interval.at;v.events.push(v.last)}
-   else{v.lastPossible=interval.at;v.possibleEvents.push(v.lastPossible)}
+   else{v.lastPossible=interval.at;v.possibleEvents.push(v.lastPossible);if(e.corroborated&&!e.weak)v.lastCorroborated=interval.at}
   }
  }
  return out;
@@ -342,6 +415,6 @@ function inferOpponents(data,tracks,id,maxCandidates=3){
  }
  return result;
 }
-const api={snapshotHistoryRows,recentEstimate,pairDistance,pairInterval,recentPossibleCount,inferOpponents,summarizeActivity,recentCount,taipeiDay,monthlyActivity,rankChangeHistory,uniqRanks,compare,analyze,status,nearby,link,buildTracks,analyzeTracks,resolveWatch,rankChanges};
+const api={reviseSwaps,snapshotHistoryRows,recentEstimate,pairDistance,pairInterval,recentPossibleCount,inferOpponents,summarizeActivity,recentCount,taipeiDay,monthlyActivity,rankChangeHistory,uniqRanks,compare,analyze,status,nearby,link,buildTracks,analyzeTracks,resolveWatch,rankChanges};
 if(typeof module!=="undefined"&&module.exports)module.exports=api;else root.LadderAnalysis=api;
 })(typeof window!=="undefined"?window:globalThis);

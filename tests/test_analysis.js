@@ -31,9 +31,9 @@ assert.equal(A.status(r.get(3),Date.parse("2026-12-28T00:41:00Z")),"活躍中");
 assert.equal(A.status(r.get(3),Date.parse("2026-12-28T00:51:00Z")),"活躍中");
 assert.equal(A.status(r.get(3),Date.parse("2026-12-28T00:51:01Z")),"疑似活躍");
 assert.equal(A.status(r.get(3),Date.parse("2026-12-28T01:06:00Z")),"疑似活躍");
-assert.equal(A.status(r.get(3),Date.parse("2026-12-28T01:06:01Z")),"疑似活躍");
-assert.equal(A.status(r.get(3),Date.parse("2026-12-28T01:36:00Z")),"疑似活躍");
-assert.equal(A.status(r.get(3),Date.parse("2026-12-28T01:36:01Z")),"未偵測");
+assert.equal(A.status(r.get(3),Date.parse("2026-12-28T01:06:01Z")),"");
+assert.equal(A.status(r.get(3),Date.parse("2026-12-28T01:36:00Z")),"");
+assert.equal(A.status(r.get(3),Date.parse("2026-12-28T01:36:01Z")),"");
 console.log("720 permutations + ambiguous identity, time gaps and status tests passed");
 
 // High-ranked player changes name to one already in use at a distant rank.
@@ -274,3 +274,44 @@ const historySample=[{start:"2026-12-29T13:00:00Z",end:"2026-12-29T13:01:00Z",to
 assert.deepEqual(A.snapshotHistoryRows(historySample),[
  {at:historySample[1].end,count:600,partial:true,gap:10.5},
  {at:historySample[0].end,count:2000,partial:false,gap:null}]);
+
+
+// Later independent swaps can revise old suspicions without upgrading game counts
+// to certainty. A was #5, #4, #3; the two bystanders become blank again.
+const activityState=(orders)=>{const d={snapshots:orders.map((r,i)=>snap(r,i))},t=A.buildTracks(d);
+ const records=A.analyzeTracks(d,t,new Set(t.latest.map(p=>p.id)));
+ return Object.fromEntries(t.latest.map(p=>[p.name,{record:records.get(p.id),status:A.status(records.get(p.id),Date.parse(d.snapshots.at(-1).end))}]));
+};
+let revised=activityState([[0,1,2,3,4],[0,1,2,4,3]]);
+assert.equal(revised[4].status,"疑似活躍");assert.equal(revised[3].status,"疑似活躍");
+revised=activityState([[0,1,2,3,4],[0,1,2,4,3],[0,1,4,2,3]]);
+assert.equal(revised[4].status,"活躍中");assert.equal(revised[4].record.count,0);assert.equal(revised[4].record.possibleEvents.length,2);
+assert.equal(revised[2].status,"");assert.equal(revised[3].status,"");
+assert.equal(A.status(revised[4].record,Date.parse(snap([],2).end)+45*60000+1),"疑似活躍");
+assert.equal(A.status(revised[4].record,Date.parse(snap([],2).end)+60*60000+1),"");
+assert.equal(A.status(revised[4].record,Date.parse(snap([],2).end)+60*60000),"疑似活躍");
+// Same two players swapping repeatedly remains ambiguous.
+revised=activityState([[0,1,2],[1,0,2],[0,1,2]]);
+assert.equal(revised[0].status,"疑似活躍");assert.equal(revised[1].status,"疑似活躍");
+// A later forced move can revise an earlier two-player swap.
+revised=activityState([[0,1,2,3,4],[0,1,2,4,3],[4,0,1,2,3]]);
+assert.equal(revised[4].status,"活躍中");assert.equal(revised[3].status,"");
+assert.equal(revised[4].record.possibleEvents.length,1);
+// A symmetric triangle has multiple equally minimal vertex covers: no invented certainty.
+revised=activityState([[0,1,2],[1,0,2],[1,2,0],[2,1,0]]);
+assert.equal(revised[0].status,"疑似活躍");assert.equal(revised[1].status,"疑似活躍");assert.equal(revised[2].status,"疑似活躍");
+// A weak or distant interval cannot corroborate an earlier exchange.
+const far={snapshots:[snap([0,1,2,3,4],0),snap([0,1,2,4,3],1),snap([0,1,4,2,3],5)]};
+const ft=A.buildTracks(far),fr=A.analyzeTracks(far,ft,new Set([ft.rows[2][2]])).get(ft.rows[2][2]);
+assert.equal(fr.lastCorroborated,null);assert.equal(A.status(fr,Date.parse(far.snapshots[2].end)),"疑似活躍");
+console.log("Retrospective swap revision, ambiguous ties, independent anchors, and 45/60-minute expiry passed");
+
+// A promoted hypothesis can itself be revoked by subsequent independent
+// evidence for the two other players. Do not use earlier promotions as anchors.
+const exchange=(k,a,b)=>({k,at:snap([],k).end,valid:true,renames:new Set(),compared:new Map([[a,{from:4,to:3,score:0,possible:true}],[b,{from:3,to:4,score:0,possible:true}]])});
+const forced=(k,id)=>({k,at:snap([],k).end,valid:true,renames:new Set(),compared:new Map([[id,{from:5,to:2,score:1,possible:false}]])});
+const raw=[exchange(1,1,2),exchange(2,1,3)];
+assert.equal(A.reviseSwaps(raw).get(1).get(1),"corroborated");
+const contradicted=A.reviseSwaps([...raw,forced(3,2),forced(4,3)]);
+assert.equal(contradicted.get(1).get(1),"passive");
+assert.equal(contradicted.get(2).get(1),"passive");
