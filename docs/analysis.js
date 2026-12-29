@@ -254,6 +254,13 @@ function recentPossibleCount(record,reference,minutes=60){
 function recentEstimate(record,reference,minutes=60){
  const count=recentCount(record,reference,minutes);return count===null?null:count+recentPossibleCount(record,reference,minutes);
 }
+function snapshotHistoryRows(snapshots){
+ const ordered=[...snapshots].sort((a,b)=>Date.parse(a.end)-Date.parse(b.end));
+ return ordered.map((s,i)=>{
+  const gap=i?(Date.parse(s.end)-Date.parse(ordered[i-1].end))/60000:null;
+  return {at:s.end,count:s.ranks.length,partial:isPartial(s),gap:gap>0?gap:null};
+ }).reverse();
+}
 function taipeiDay(at){
  return new Date(Date.parse(at)+8*3600000).toISOString().slice(0,10);
 }
@@ -335,6 +342,6 @@ function inferOpponents(data,tracks,id,maxCandidates=3){
  }
  return result;
 }
-const api={recentEstimate,pairDistance,pairInterval,recentPossibleCount,inferOpponents,summarizeActivity,recentCount,taipeiDay,monthlyActivity,rankChangeHistory,uniqRanks,compare,analyze,status,nearby,link,buildTracks,analyzeTracks,resolveWatch,rankChanges};
+const api={snapshotHistoryRows,recentEstimate,pairDistance,pairInterval,recentPossibleCount,inferOpponents,summarizeActivity,recentCount,taipeiDay,monthlyActivity,rankChangeHistory,uniqRanks,compare,analyze,status,nearby,link,buildTracks,analyzeTracks,resolveWatch,rankChanges};
 if(typeof module!=="undefined"&&module.exports)module.exports=api;else root.LadderAnalysis=api;
 })(typeof window!=="undefined"?window:globalThis);

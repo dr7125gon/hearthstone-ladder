@@ -267,3 +267,10 @@ const recentFixture={lastObservation:"2026-12-29T01:00:00Z",events:["2026-12-29T
 assert.equal(A.recentEstimate(recentFixture,Date.parse("2026-12-29T01:00:00Z")),4);
 assert.equal(A.recentEstimate(recentFixture,Date.parse("2026-12-29T02:00:01Z")),null);
 assert.equal(A.recentEstimate(null,Date.parse("2026-12-29T01:00:00Z")),null);
+
+// History uses actual completed timestamps and identifies partial rescue.
+const historySample=[{start:"2026-12-29T13:00:00Z",end:"2026-12-29T13:01:00Z",total:2000,limit:2000,ranks:Array(2000).fill(0)},
+ {start:"2026-12-29T13:10:00Z",end:"2026-12-29T13:11:30Z",total:2000,limit:2000,ranks:Array(600).fill(0),consistency:"prefix_double_checked_not_atomic"}];
+assert.deepEqual(A.snapshotHistoryRows(historySample),[
+ {at:historySample[1].end,count:600,partial:true,gap:10.5},
+ {at:historySample[0].end,count:2000,partial:false,gap:null}]);

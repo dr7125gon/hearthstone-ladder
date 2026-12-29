@@ -1,21 +1,21 @@
 <!doctype html>
 <html lang="zh-Hant">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>亞服天梯觀測站</title><link rel="stylesheet" href="style.css?v=recent-60min-v1"></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>亞服天梯觀測站</title><link rel="stylesheet" href="style.css?v=snapshot-history-v1"></head>
 <body>
 <main>
-  <header><div><div class="eyebrow">HEARTHSTONE · AP STANDARD</div><h1>亞服天梯觀測站</h1><p id="source">載入排行快照中…</p></div><button id="reload">重新載入</button></header>
+  <header><div><h1>亞服天梯觀測站</h1><p id="source">載入排行快照中…</p></div><button id="reload">重新載入</button></header>
   <div id="notice" role="status" class="notice">等待資料載入</div>
   <section class="toolbar" aria-label="分析設定">
-    <label>分析排名上限<input id="limit" type="number" value="100" min="1" max="2000" step="1"></label>
-    <button class="primary" id="apply">套用分析範圍</button>
+    <label>分析前幾名<input id="limit" type="number" value="100" min="1" max="2000" step="1"></label>
+    <button class="primary" id="apply">套用</button>
     <label>排名變化區間<select id="rank-minutes" aria-label="排名變化區間"></select></label>
     <label>搜尋玩家<input id="search" type="search" placeholder="輸入名稱"></label>
-    <button id="watch-add">加入指定名稱</button>
+    <button id="watch-add">加入特記戰力</button>
     <button id="watch-only" aria-pressed="false">僅顯示特記戰力</button>
     <label class="import">匯入歷史快照 JSON<input id="import" type="file" accept=".json,application/json"></label>
   </section>
   <section class="metrics">
-    <div><span>快照時間</span><strong id="latest">—</strong></div><div><span>分析玩家</span><strong id="count">—</strong></div><div><span>範圍內活躍玩家</span><strong id="active">—</strong></div><div><span>特記戰力</span><strong id="watched">0</strong></div>
+    <button id="snapshot-open" class="snapshot-metric" type="button" aria-haspopup="dialog" disabled><span>快照紀錄 <span class="snapshot-arrow" aria-hidden="true">›</span></span><strong id="latest">—</strong></button><div><span>分析玩家</span><strong id="count">—</strong></div><div><span>活躍玩家</span><strong id="active">—</strong></div><div><span>特記戰力</span><strong id="watched">0</strong></div>
   </section>
   <section class="panel"><h2>特記戰力名單</h2><div id="watch-list"></div></section>
   <section class="panel" id="search-results" hidden><h2>全榜搜尋結果</h2><div id="matches"></div></section>
@@ -27,19 +27,28 @@
         <button id="prev-top">上一頁</button><label class="page-jump">頁碼<input id="page-jump" type="number" min="1" value="1" step="1" aria-label="跳至頁碼"></label><span id="page-top"></span><button id="next-top">下一頁</button>
       </nav>
     </div>
-    <div class="scroll"><table><thead><tr><th>排名</th><th>玩家</th><th id="rank-change-heading">近 15 分鐘</th><th>活動狀態</th><th title="明確推估與可能活動合計，非實際對局紀錄">近 60 分鐘活動</th><th>特記戰力</th></tr></thead><tbody id="rows"></tbody></table></div>
+    <div class="scroll"><table><thead><tr><th>排名</th><th>玩家</th><th id="rank-change-heading">近 15 分鐘</th><th>活動狀態</th><th title="推估場次">近 60 分鐘活動</th><th>特記戰力</th></tr></thead><tbody id="rows"></tbody></table></div>
     <nav class="pagination" aria-label="排行榜底部分頁"><button id="prev">上一頁</button><span id="page"></span><button id="next">下一頁</button></nav>
   </section>
-  <footer>僅使用暴雪官方 AP 標準排行榜。活動、方向與場數皆非實際對局紀錄，名稱變更與身分配對僅依排名連續性推估。本工具非暴雪官方產品。</footer>
+  <footer>資料來源：暴雪官方排行榜。場次、勝負及對手均為推估。</footer>
 </main>
 <dialog id="profile" class="profile-dialog" aria-labelledby="profile-title">
   <div class="profile-shell">
     <div class="profile-header">
-      <div><div class="profile-label">玩家詳情</div><h2 id="profile-title"></h2></div>
+      <h2 id="profile-title"></h2>
       <button id="profile-close" class="profile-close" type="button" aria-label="關閉玩家詳情" autofocus>×</button>
     </div>
     <div id="profile-data" class="profile-body"></div>
   </div>
 </dialog>
-<script src="analysis.js?v=recent-60min-v1"></script><script src="app.js?v=recent-60min-v1"></script>
+<dialog id="snapshot-dialog" class="profile-dialog snapshot-dialog" aria-labelledby="snapshot-title">
+  <div class="profile-shell">
+    <div class="profile-header"><h2 id="snapshot-title">快照紀錄</h2><button id="snapshot-close" class="profile-close" type="button" aria-label="關閉快照紀錄">×</button></div>
+    <div class="profile-body">
+      <div class="snapshot-controls"><label>日期<select id="snapshot-date" disabled aria-label="快照日期"></select></label><span id="snapshot-summary" role="status"></span></div>
+      <div class="profile-history snapshot-table"><table><thead><tr><th>快照時間</th><th>間隔</th><th>排名</th><th>狀態</th></tr></thead><tbody id="snapshot-rows"></tbody></table></div>
+    </div>
+  </div>
+</dialog>
+<script src="analysis.js?v=snapshot-history-v1"></script><script src="app.js?v=snapshot-history-v1"></script>
 </body></html>
