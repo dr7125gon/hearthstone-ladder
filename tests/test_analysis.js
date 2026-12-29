@@ -132,7 +132,7 @@ async function testMonthly(){
  ]};
  const anchor={snapshot:later.snapshots.at(-1),names:later.names};
  const result=await A.monthlyActivity(anchor,1,["2026-12-29","2026-12-28"],async day=>day.endsWith("29")?later:earlier,"2026-12");
- assert.deepEqual(result.records,[{day:"2026-12-29",count:2,observations:2,unchangedWins:0,unchangedLosses:0,unchangedUnknown:0},{day:"2026-12-28",count:1,observations:2,unchangedWins:0,unchangedLosses:0,unchangedUnknown:0}]);
+ assert.deepEqual(result.records,[{day:"2026-12-29",count:2,observations:2,unchangedWins:0,unchangedLosses:0,unchangedUnknown:0,possible:0,possibleUnchangedWins:0,possibleUnchangedLosses:0,possibleUnchangedUnknown:0},{day:"2026-12-28",count:1,observations:2,unchangedWins:0,unchangedLosses:0,unchangedUnknown:0,possible:0,possibleUnchangedWins:0,possibleUnchangedLosses:0,possibleUnchangedUnknown:0}]);
  assert.equal(result.total,3);assert.equal(result.unresolved,false);
  const t=A.buildTracks(later),r=A.analyzeTracks(later,t,new Set([t.latest[0].id])).get(t.latest[0].id);
  assert.equal(A.recentCount(r,Date.parse("2026-12-28T16:30:00Z")),1);
@@ -202,8 +202,44 @@ ot=A.buildTracks(withGap);
 assert.equal(A.inferOpponents(withGap,ot,ot.rows[1][0]).size,0);
 const ambiguous={snapshots:[snap([0,1,2],0),snap([1,0,2],1)]};
 ot=A.buildTracks(ambiguous);
-assert.equal(A.inferOpponents(ambiguous,ot,ot.rows[1][0]).size,0);
+assert.equal(A.inferOpponents(ambiguous,ot,ot.rows[1][0]).get(ambiguous.snapshots[1].end).possible,true);
 const oneMover={snapshots:[snap([0,1,2,3],0),snap([3,0,1,2],1)]};
 ot=A.buildTracks(oneMover);
 assert.equal(A.inferOpponents(oneMover,ot,ot.rows[1][0]).get(oneMover.snapshots[1].end).total,0);
 console.log("Potential opponent pair, passive rank changes, invalid gaps and ambiguous moves passed");
+
+// A supported nearby partner beats a distant one, and each player can be
+// assigned at most one primary match in an interval.
+const at="2026-12-29T01:00:00Z";
+const pairData=new Map([
+ [1,{from:15,to:14,score:1,outcome:"win"}],
+ [2,{from:47,to:49,score:1,outcome:"loss"}],
+ [3,{from:250,to:253,score:1,outcome:"loss"}],
+ [4,{from:18,to:18,score:0,possible:false}],
+]);
+let paired=A.pairInterval(pairData,new Set(),new Map([[4,Date.parse(at)-300000]]),at);
+assert.equal(paired.get(1).pair.other,2);
+assert.equal(paired.get(2).pair.other,1);
+assert.equal(paired.get(3).pair,null);
+assert.equal(paired.has(4),false);
+assert.equal(A.pairDistance(15,47)<A.pairDistance(15,250),true);
+// Recent independently observed activity can support an otherwise invisible
+// partner, but the inferred partner does not turn into a forced move.
+const hiddenData=new Map([[1,{from:15,to:16,score:1,outcome:"loss"}],[4,{from:18,to:18,score:0,possible:false}]]);
+paired=A.pairInterval(hiddenData,new Set(),new Map([[4,Date.parse(at)-300000]]),at);
+assert.equal(paired.get(1).pair.other,4);
+assert.equal(paired.get(4).pair.outcome,"win");
+assert.equal(paired.get(4).score,0);
+assert.equal(A.pairInterval(hiddenData,new Set(),new Map(),at).has(4),false);
+assert.equal(A.pairInterval(hiddenData,new Set([4]),new Map([[4,Date.parse(at)-300000]]),at).has(4),false);
+// Adjacent switches contribute possible activity, never a clear game.
+ot=A.buildTracks(ambiguous);
+let ar=A.analyzeTracks(ambiguous,ot,new Set([ot.rows[1][0]])).get(ot.rows[1][0]);
+assert.equal(ar.count,0);assert.equal(ar.possibleEvents.length,1);assert.equal(A.status(ar,Date.parse(ambiguous.snapshots[1].end)),"疑似活躍");
+// Moderate capture gaps may produce possible, not clear, counts.
+const weakFixture={snapshots:[snap([0,1,2,3,4,5],0),snap([2,0,1,4,5,3],3)]};
+ot=A.buildTracks(weakFixture);
+ar=A.analyzeTracks(weakFixture,ot,new Set([ot.rows[1][0]])).get(ot.rows[1][0]);
+assert.equal(ar.count,0);assert.equal(ar.possibleEvents.length,1);
+assert.equal(A.inferOpponents(weakFixture,ot,ot.rows[1][0]).get(weakFixture.snapshots[1].end).possible,true);
+console.log("Rank weighting, one-to-one assignment, quiet partners and weak gaps passed");

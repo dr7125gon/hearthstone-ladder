@@ -45,3 +45,5 @@ select{font:inherit;color:inherit;background:#101725;border:1px solid var(--line
 .profile-monthly{margin:0 0 20px}.profile-monthly .profile-history{max-height:240px;overflow:auto}.profile-monthly .profile-history th{position:sticky;top:0;background:var(--panel)}.profile-monthly .profile-history td:first-child,.profile-monthly .profile-history th:first-child{width:50%}.profile-monthly .profile-history th:nth-child(2){width:50%}
 
 .profile-movements table{min-width:520px}.profile-movements th:first-child,.profile-movements td:first-child{width:26%}.profile-movements th:nth-child(2){width:22%}.profile-movements th:nth-child(3){width:19%}.profile-movements th:nth-child(4){width:33%}.opponent-direction{display:block;font-size:12px;font-weight:650;margin-bottom:4px}.opponent-direction.up{color:#79d7a5}.opponent-direction.down{color:#ee8d91}.opponent-candidate{font-size:13px;line-height:1.45}.opponent-extra{font-size:11px;color:var(--muted);margin-top:3px}
+
+.profile-monthly .profile-history th:first-child,.profile-monthly .profile-history td:first-child,.profile-monthly .profile-history th:nth-child(2),.profile-monthly .profile-history th:nth-child(3){width:33.333%}

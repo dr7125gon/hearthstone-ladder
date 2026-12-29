@@ -10,19 +10,23 @@ function compare(before,after,selected,includeDirection=false){
  // An anchor can belong to some longest increasing subsequence iff
  // left+right-1 equals L. Prefix/suffix extrema let us check all players
  // without scanning every anchor once per player.
- let earlierMax,laterMin;
+ let earlierMax,laterMin,layers;
  if(includeDirection){
-  earlierMax=[];laterMin=[];
+  earlierMax=[];laterMin=[];layers=new Map();
+  for(let i=0;i<ids.length;i++)if(left[i]+right[i]-1===L)layers.set(left[i],(layers.get(left[i])||0)+1);
   let max=-Infinity,min=Infinity;
   for(let i=0;i<ids.length;i++){earlierMax[i]=max;if(left[i]+right[i]-1===L)max=Math.max(max,seq[i])}
   for(let i=ids.length-1;i>=0;i--){laterMin[i]=min;if(left[i]+right[i]-1===L)min=Math.min(min,seq[i])}
  }
  const result=new Map();for(let i=0;i<ids.length;i++)if(selected.has(ids[i])){
   const c={score:L-left[i]-right[i]+1,from:a.get(ids[i]),to:b.get(ids[i])};
-  if(includeDirection&&c.score>0){
+  if(includeDirection){
+   c.possible=c.score===0&&(layers.get(left[i])||0)>1;
+   if(c.score>0||c.possible){
    const win=earlierMax[i]>seq[i],loss=laterMin[i]<seq[i];
    c.outcome=win&&!loss?"win":loss&&!win?"loss":"unknown";
-   if(c.from===c.to)c.stationaryOutcome=c.outcome;
+   if(c.score>0&&c.from===c.to)c.stationaryOutcome=c.outcome;
+   }
   }
   result.set(ids[i],c);
  }
@@ -44,7 +48,7 @@ function analyze(data,selected){
  }
  return out;
 }
-function status(record,reference){if(!record||!record.observations)return "未知";if(!record.last)return "未偵測";const minutes=(reference-Date.parse(record.last))/60000;return minutes<=45?"活躍中":minutes<=90?"疑似活躍":"未偵測"}
+function status(record,reference){if(!record||!record.observations)return "未知";const minutes=record.last?(reference-Date.parse(record.last))/60000:Infinity,possible=record.lastPossible?(reference-Date.parse(record.lastPossible))/60000:Infinity;return minutes<=45?"活躍中":minutes<=90||possible<=90?"疑似活躍":"未偵測"}
 // Rank proximity is deliberately conservative; no account identifier is exposed by Blizzard.
 function nearby(a,b){return Math.abs(a-b)<=Math.min(200,Math.max(20,Math.ceil(Math.min(a,b)*0.1)))}
 function positions(values){const m=new Map();values.forEach((id,i)=>{if(!m.has(id))m.set(id,[]);m.get(id).push(i)});return m}
@@ -71,9 +75,9 @@ function link(before,after,allowAlias=true){
  }
  return {forward,back,aliases};
 }
-function validInterval(previous,cur){
+function validInterval(previous,cur,max=12){
  const gap=(Date.parse(cur.end)-Date.parse(previous.end))/60000;
- return gap>0&&gap<=12&&Date.parse(cur.start)>=Date.parse(previous.end);
+ return gap>0&&gap<=max&&Date.parse(cur.start)>=Date.parse(previous.end);
 }
 function buildTracks(data){
  const snaps=data.snapshots,rows=[],transitions=[],histories=new Map();let nextId=0;
@@ -86,17 +90,87 @@ function buildTracks(data){
    if(!histories.has(id))histories.set(id,[]);
    histories.get(id).push({at:s.end,rank:j+1,name:s.ranks[j]});
   }
-  rows.push(tracks);transitions.push({valid,renames});
+  rows.push(tracks);transitions.push({valid,weak:k>0&&validInterval(prior,s,20),renames});
  }
  return {rows,transitions,histories,latest:rows.at(-1).map((id,i)=>({id,rank:i+1,name:snaps.at(-1).ranks[i]}))};
 }
-function analyzeTracks(data,tracks,selected){
- const out=new Map([...selected].map(id=>[id,{count:0,last:null,observations:0,rankHistory:tracks.histories.get(id)||[],events:[],lastObservation:null}]));
+// Rank gap is a relative ordering heuristic, not a probability. A larger
+// allowance at lower ranks reflects denser ranks without requiring an MMR model.
+function pairDistance(a,b){return Math.abs(a-b)/(40+0.1*Math.min(a,b))}
+function pairInterval(compared,renames,recent,at,weak=false){
+ const events=new Map(),eligible=[],edges=[],byRank=[];
+ const stamp=Date.parse(at);
+ for(const [id,c] of compared){
+  if(renames.has(id))continue;
+  const recentAt=recent.get(id),active=recentAt!==undefined&&Math.abs(stamp-recentAt)<=45*60000;
+  const tier=c.score>0?3:c.possible?2:active?1:0;
+  if(!tier)continue;
+  const v={id,...c,tier,active,weak,pair:null,alternatives:[]};
+  eligible.push(v);byRank.push(v);
+  if(tier>=2)events.set(id,v);
+ }
+ byRank.sort((a,b)=>a.from-b.from);
+ const ranks=byRank.map(v=>v.from);
+ for(const a of eligible){
+  if(a.tier!==3||!["win","loss"].includes(a.outcome))continue;
+  const center=lower(ranks,a.from);let nearbyEdges=[];
+  // Bounded nearby candidates, plus a generous rank-distance cutoff.
+  for(let j=Math.max(0,center-60);j<Math.min(byRank.length,center+61);j++){
+   const b=byRank[j];if(a.id===b.id)continue;
+   if(b.outcome&&b.outcome!=="unknown"&&b.outcome===a.outcome)continue;
+   const dist=pairDistance(a.from,b.from);
+   if(dist>(b.tier===1?1.6:3))continue;
+   const cost=dist+(3-b.tier)*0.8-(b.active?0.18:0)-(a.active?0.18:0)+(b.outcome===undefined||b.outcome==="unknown"?0.20:0);
+   nearbyEdges.push({a,b,cost,dist});
+  }
+  nearbyEdges.sort((x,y)=>x.cost-y.cost||x.dist-y.dist||x.b.from-y.b.from);
+  edges.push(...nearbyEdges.slice(0,8));
+ }
+ // One interval, at most one primary partner per player. Prioritize strongest
+ // evidence and proximity, but leave players unpaired if there is no candidate.
+ edges.sort((x,y)=>x.cost-y.cost||x.dist-y.dist||x.a.from-y.a.from||x.b.from-y.b.from);
+ const seen=new Set();
+ for(const e of edges){
+  const key=e.a.id<e.b.id?e.a.id+":"+e.b.id:e.b.id+":"+e.a.id;if(seen.has(key))continue;seen.add(key);
+  e.a.alternatives.push(e.b);e.b.alternatives.push(e.a);
+  if(e.a.pair||e.b.pair)continue;
+  const direction=e.a.outcome==="win"?"loss":"win";
+  e.a.pair={other:e.b.id,outcome:e.a.outcome};
+  e.b.pair={other:e.a.id,outcome:direction};
+  events.set(e.a.id,e.a);events.set(e.b.id,e.b);
+ }
+ // Remove references to partner objects to avoid retaining the full graph.
+ for(const e of events.values()){
+  e.alternatives=e.alternatives.slice(0,3).map(v=>({id:v.id,from:v.from,to:v.to,tier:v.tier}));
+  if(e.pair){const other=compared.get(e.pair.other);e.pair={...e.pair,from:other.from,to:other.to}}
+ }
+ return events;
+}
+const modelCache=new WeakMap();
+function activityModel(data,tracks){
+ if(modelCache.has(tracks))return modelCache.get(tracks);
+ const intervals=[],recent=new Map();
  for(let k=1;k<data.snapshots.length;k++){
-  const t=tracks.transitions[k];if(!t.valid)continue;
-  for(const [id,c] of compare(tracks.rows[k-1],tracks.rows[k],selected)){
-   if(t.renames.has(id))continue; // suspected rename itself is never an activity observation
-   const v=out.get(id);v.observations++;v.lastObservation=data.snapshots[k].end;if(c.score>0){v.count++;v.last=v.lastObservation;v.events.push(v.last)}
+  const t=tracks.transitions[k];if(!t.weak&&!t.valid)continue;
+  const at=data.snapshots[k].end,compared=compare(tracks.rows[k-1],tracks.rows[k],new Set(tracks.rows[k-1]),true);
+  const events=pairInterval(compared,t.renames,recent,at,!t.valid);
+  intervals[k]={events,observed:new Set([...compared.keys()].filter(id=>!t.renames.has(id))),at};
+  // Do not let speculative pairings recursively create new activity.
+  if(t.valid)for(const [id,c] of compared)if(!t.renames.has(id)&&(c.score>0||c.possible))recent.set(id,Date.parse(at));
+ }
+ modelCache.set(tracks,intervals);return intervals;
+}
+function analyzeTracks(data,tracks,selected){
+ const out=new Map([...selected].map(id=>[id,{count:0,last:null,observations:0,rankHistory:tracks.histories.get(id)||[],events:[],possibleEvents:[],lastPossible:null,lastObservation:null}]));
+ const intervals=activityModel(data,tracks);
+ for(const interval of intervals){
+  if(!interval)continue;
+  for(const [id,v] of out){
+   if(!interval.observed.has(id))continue;
+   v.observations++;v.lastObservation=interval.at;
+   const e=interval.events.get(id);if(!e)continue;
+   if(e.score>0&&!e.weak){v.count++;v.last=interval.at;v.events.push(v.last)}
+   else{v.lastPossible=interval.at;v.possibleEvents.push(v.lastPossible)}
   }
  }
  return out;
@@ -145,6 +219,9 @@ function recentCount(record,reference,minutes=90){
  if(!record?.lastObservation||Date.parse(record.lastObservation)<since)return null;
  return record.events.filter(at=>Date.parse(at)>=since&&Date.parse(at)<=reference).length;
 }
+function recentPossibleCount(record,reference,minutes=90){
+ const since=reference-minutes*60000;return (record?.possibleEvents||[]).filter(at=>Date.parse(at)>=since&&Date.parse(at)<=reference).length;
+}
 function taipeiDay(at){
  return new Date(Date.parse(at)+8*3600000).toISOString().slice(0,10);
 }
@@ -152,8 +229,8 @@ function taipeiDay(at){
 // ranking at each boundary, including across daily files with different
 // name dictionaries. Stop on unresolved identity rather than guessing.
 async function monthlyActivity(anchor,rank,days,loadDay,month,onProgress=()=>{},cancelled=()=>false){
- const stats=new Map(),get=day=>{if(!stats.has(day))stats.set(day,{day,count:0,observations:0,unchangedWins:0,unchangedLosses:0,unchangedUnknown:0});return stats.get(day)};
- let current=anchor.snapshot,currentNames=anchor.names,j=rank-1,unresolved=false;
+ const stats=new Map(),get=day=>{if(!stats.has(day))stats.set(day,{day,count:0,observations:0,unchangedWins:0,unchangedLosses:0,unchangedUnknown:0,possible:0,possibleUnchangedWins:0,possibleUnchangedLosses:0,possibleUnchangedUnknown:0});return stats.get(day)};
+ let current=anchor.snapshot,currentNames=anchor.names,j=rank-1,unresolved=false,recent=new Map();
  if(taipeiDay(current.end).startsWith(month))get(taipeiDay(current.end));
  for(const day of days){
   if(cancelled())throw Error("已取消");
@@ -164,22 +241,36 @@ async function monthlyActivity(anchor,rank,days,loadDay,month,onProgress=()=>{},
    if(Date.parse(previous.end)>=Date.parse(current.end))continue;
    const observedDay=taipeiDay(current.end);
    if(!observedDay.startsWith(month))break;
-   const valid=validInterval(previous,current);
+   const valid=validInterval(previous,current),weak=validInterval(previous,current,20);
    // IDs only agree inside the same name dictionary.
    const before=previous.ranks.map(n=>daily.names[n]),after=current.ranks.map(n=>currentNames[n]);
    const matching=link(before,after,valid),i=matching.back.get(j);
    if(i===undefined){unresolved=true;break}
-   if(valid&&!matching.aliases.has(j)){
+   const priorRecent=new Map();
+   for(const [index,stamp] of recent){const prior=matching.back.get(index);if(prior!==undefined&&Math.abs(Date.parse(current.end)-stamp)<=45*60000)priorRecent.set(prior,stamp)}
+   recent=priorRecent;
+   if(weak&&!matching.aliases.has(j)){
     const beforeIds=before.map((_,n)=>n),afterIds=after.map((_,n)=>matching.back.get(n)??(-n-1));
-    const c=compare(beforeIds,afterIds,new Set([i]),true).get(i);
+    const renamed=new Set([...matching.aliases].map(n=>matching.back.get(n)));
+    const compared=compare(beforeIds,afterIds,new Set(beforeIds),true),c=compared.get(i);
+    const events=pairInterval(compared,renamed,recent,current.end,!valid),e=events.get(i);
     if(c){
      const row=get(observedDay);row.observations++;
-     if(c.score>0){row.count++;
+     if(c.score>0&&valid){row.count++;
       if(c.stationaryOutcome==="win")row.unchangedWins++;
       else if(c.stationaryOutcome==="loss")row.unchangedLosses++;
       else if(c.stationaryOutcome==="unknown")row.unchangedUnknown++;
+     }else if(e){
+      row.possible++;
+      if(c.from===c.to){
+       const direction=e.pair?.outcome||e.outcome;
+       if(direction==="win")row.possibleUnchangedWins++;
+       else if(direction==="loss")row.possibleUnchangedLosses++;
+       else row.possibleUnchangedUnknown++;
+      }
      }
     }
+    if(valid)for(const [other,event] of compared)if(!renamed.has(other)&&(event.score>0||event.possible))recent.set(other,Date.parse(current.end));
    }
    current=previous;currentNames=daily.names;j=i;
    if(taipeiDay(current.end).startsWith(month))get(taipeiDay(current.end));
@@ -193,30 +284,23 @@ async function monthlyActivity(anchor,rank,days,loadDay,month,onProgress=()=>{},
 }
 function summarizeActivity(records){
  return {records,total:records.reduce((sum,r)=>sum+r.count,0),observations:records.reduce((sum,r)=>sum+r.observations,0),
-  unchangedWins:records.reduce((sum,r)=>sum+r.unchangedWins,0),unchangedLosses:records.reduce((sum,r)=>sum+r.unchangedLosses,0),unchangedUnknown:records.reduce((sum,r)=>sum+r.unchangedUnknown,0)};
+  unchangedWins:records.reduce((sum,r)=>sum+r.unchangedWins,0),unchangedLosses:records.reduce((sum,r)=>sum+r.unchangedLosses,0),unchangedUnknown:records.reduce((sum,r)=>sum+r.unchangedUnknown,0),possible:records.reduce((sum,r)=>sum+r.possible,0),possibleUnchangedWins:records.reduce((sum,r)=>sum+r.possibleUnchangedWins,0),possibleUnchangedLosses:records.reduce((sum,r)=>sum+r.possibleUnchangedLosses,0),possibleUnchangedUnknown:records.reduce((sum,r)=>sum+r.possibleUnchangedUnknown,0)};
 }
 // Potential opponents, not observed matches: both are forced movers,
 // independently have opposite inferred directions, and share a valid
 // snapshot interval. Rank proximity is only a display ordering heuristic.
 function inferOpponents(data,tracks,id,maxCandidates=3){
- const result=new Map();
- for(let k=1;k<data.snapshots.length;k++){
-  const t=tracks.transitions[k],before=tracks.rows[k-1],after=tracks.rows[k];
-  if(!t.valid||t.renames.has(id))continue;
-  const i=before.indexOf(id),j=after.indexOf(id);
-  if(i<0||j<0||i===j)continue;
-  const compared=compare(before,after,new Set(before),true),player=compared.get(id);
-  if(!player?.score||!["win","loss"].includes(player.outcome))continue;
-  const candidates=[];
-  for(const [other,c] of compared){
-   if(other===id||t.renames.has(other)||!c.score||!["win","loss"].includes(c.outcome)||c.outcome===player.outcome)continue;
-   candidates.push({id:other,name:data.snapshots[k].ranks[c.to-1],from:c.from,to:c.to,distance:Math.abs(c.from-player.from)});
-  }
-  candidates.sort((a,b)=>a.distance-b.distance||Math.abs(a.to-player.to)-Math.abs(b.to-player.to)||a.from-b.from);
-  result.set(data.snapshots[k].end,{outcome:player.outcome,total:candidates.length,candidates:candidates.slice(0,maxCandidates)});
+ const result=new Map(),intervals=activityModel(data,tracks);
+ for(let k=1;k<intervals.length;k++){
+  const interval=intervals[k],e=interval?.events.get(id);if(!e)continue;
+  const nameFor=c=>({id:c.id??c.other,name:data.snapshots[k].ranks[c.to-1],from:c.from,to:c.to});
+  const primary=e.pair?nameFor(e.pair):null;
+  const candidates=e.alternatives.filter(c=>c.id!==primary?.id).map(nameFor);
+  if(primary)candidates.unshift(primary);
+  result.set(interval.at,{outcome:e.pair?.outcome||e.outcome||"unknown",total:candidates.length,candidates:candidates.slice(0,maxCandidates),primary,possible:e.weak||e.score===0,from:e.from,to:e.to,name:data.snapshots[k].ranks[e.to-1]});
  }
  return result;
 }
-const api={inferOpponents,summarizeActivity,recentCount,taipeiDay,monthlyActivity,rankChangeHistory,uniqRanks,compare,analyze,status,nearby,link,buildTracks,analyzeTracks,resolveWatch,rankChanges};
+const api={pairDistance,pairInterval,recentPossibleCount,inferOpponents,summarizeActivity,recentCount,taipeiDay,monthlyActivity,rankChangeHistory,uniqRanks,compare,analyze,status,nearby,link,buildTracks,analyzeTracks,resolveWatch,rankChanges};
 if(typeof module!=="undefined"&&module.exports)module.exports=api;else root.LadderAnalysis=api;
 })(typeof window!=="undefined"?window:globalThis);

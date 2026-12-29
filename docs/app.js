@@ -11,7 +11,7 @@ function install(d,imported=false){data=validate(d);archiveEnabled=!imported&&!d
 function resolve(refresh=false){watched=new Map();watch.forEach((w,i)=>{const p=A.resolveWatch(w,tracks,names,data.season);if(!p||watched.has(p.id))return;watched.set(p.id,i);if(refresh){w.name=names[p.name];w.rank=p.rank;w.season=data.season}});if(refresh)persist()}
 function staleNotice(){if(!data||data.sample)return "";const age=Math.floor((Date.now()-Date.parse(data.snapshots.at(-1).end))/60000);return age>=20?"資料過舊：距最新快照已 "+age+" 分鐘，活動狀態僅供參考。":""}
 function referenceTime(){return data.sample?Date.parse(data.snapshots.at(-1).end):Date.now()}
-function recentLabel(v){const n=A.recentCount(v,referenceTime());return n===null?"—":String(n)}
+function recentLabel(v){const now=referenceTime(),n=A.recentCount(v,now),p=A.recentPossibleCount(v,now);return n===null?"—":String(n)+(p?" + "+p+"?":"")}
 function getStatus(id,record=analysis.get(id)){if(!data||!byId.has(id))return "未知";return A.status(record,data.sample?Date.parse(data.snapshots.at(-1).end):Date.now())}
 function calculate(refresh=false){if(!data)return;resolve(refresh);topScope=new Set(tracks.latest.slice(0,limit).map(p=>p.id));selected=new Set(topScope);for(const id of watched.keys())selected.add(id);analysis=A.analyzeTracks(data,tracks,selected);render()}
 function toggle(id){const p=byId.get(id);if(!p)return;if(watched.has(id))watch.splice(watched.get(id),1);else watch.push({name:names[p.name],rank:p.rank,season:data.season});persist();calculate()}
@@ -22,7 +22,7 @@ function changePage(n,scroll=false){if(!data)return;page=Math.max(1,Math.trunc(n
 function render(){
  if(!data)return;const last=data.snapshots.at(-1);
  $("source").textContent="賽季 "+data.season+" / "+last.ranks.length.toLocaleString()+" 名已載入 / "+data.snapshots.length+" 份快照";
- $("notice").textContent=staleNotice()||(data.sample?"歷史實測樣本（非即時資料）。只有一份快照時無法辨識活動。":"僅在載入快照後計算；活動次數為近期有變動證據的區間數，不等於實際場數。未偵測不代表離線。");
+ $("notice").textContent=staleNotice()||(data.sample?"歷史實測樣本（非即時資料）。只有一份快照時無法辨識活動。":"活動次數為推估區間數；「+ N?」為另有 N 次可能活動。未偵測不代表離線。");
  $("latest").textContent=time(last.end);$("count").textContent=topScope.size.toLocaleString();$("active").textContent=[...topScope].filter(id=>getStatus(id)==="活躍中").length;$("watched").textContent=watch.length;
  $("scope").textContent="即時分析前 "+topScope.size.toLocaleString()+" 名；特記戰力另行追蹤";
  $("rank-change-heading").textContent="近 "+rankMinutes+" 分鐘";const base=rankDelta.baseline;
@@ -55,28 +55,30 @@ function renderMonthStats(id){
  if(profileId!==id)return;
  const box=$("profile-monthly");if(!box)return;
  const state=profileStats.get(id);box.replaceChildren(node("h3","推估對局紀錄"));
- const desc=node("p","一次可辨識活動區間計為 1 場推估。原地對局按相對排名推測勝負，完全無變動的對局無法辨識。","profile-rank-baseline");box.append(desc);
+ const desc=node("p","明確推估與可能場次分開統計；歷史推估可利用後續活動修正，並非實際對局紀錄。","profile-rank-baseline");box.append(desc);
  if(!state){const b=node("button","載入本月場次","profile-watch");b.onclick=()=>startMonthStats(id);box.append(b);return}
  if(state.status==="loading"){box.append(node("p",state.progress||"正在讀取歷史快照…","profile-rank-baseline"));if(!state.result)return}
  if(state.status==="error"){box.append(node("p",state.message));const b=node("button","重新載入","profile-watch");b.onclick=()=>startMonthStats(id);box.append(b);return}
  const {result,today,month,partial,days}=state;
  const todayRecord=result.records.find(r=>r.day===today),grid=node("div",undefined,"profile-grid");
- for(const [label,value] of [["今日推估場次",todayRecord?.observations?String(todayRecord.count)+" 場":"—"],[month+" 累計推估"+(state.status==="loading"?"（計算中）":""),result.observations?String(result.total)+" 場":"—"]]){
-  const item=node("div",undefined,"profile-stat");item.append(node("span",label),node("strong",value));grid.append(item)
+ for(const [label,value,possible] of [["今日推估場次",todayRecord?.observations?String(todayRecord.count)+" 場":"—",todayRecord?.possible],[month+" 累計推估"+(state.status==="loading"?"（計算中）":""),result.observations?String(result.total)+" 場":"—",result.possible]]){
+  const item=node("div",undefined,"profile-stat");item.append(node("span",label),node("strong",value));if(value!=="—")item.append(node("p","另 "+(possible||0)+" 場可能","profile-rank-baseline"));grid.append(item)
  }
  const stationary=node("div",undefined,"profile-stat");
  stationary.style.gridColumn="1 / -1";
  const {unchangedWins:w,unchangedLosses:l,unchangedUnknown:u}=result;
  stationary.append(node("span","本月原地對局（推估）"),node("strong",result.observations?(w+l+u)+" 場　"+w+"－"+l:"—"));
  if(result.observations)stationary.append(node("p","勝－負"+(u?"；勝負不明 "+u+" 場":"")+"　（已包含在累計場次內）","profile-rank-baseline"));
+ const pw=result.possibleUnchangedWins,pl=result.possibleUnchangedLosses,pu=result.possibleUnchangedUnknown;
+ if(result.observations)stationary.append(node("p","另 "+(pw+pl+pu)+" 場可能　"+pw+"－"+pl+(pu?"（"+pu+" 場勝負不明）":""),"profile-rank-baseline"));
  grid.append(stationary);
  box.append(grid);
  const note=state.status==="loading"?"尚在分析更早日期。":partial?"僅統計目前可載入的快照，非完整月份。":result.unresolved?"較早紀錄無法可靠配對，累計只包含已辨識的區間。":"從本月已保存的快照開始統計。";
  box.append(node("p",note,"profile-rank-baseline"));
  const hist=node("div",undefined,"profile-history"),table=node("table"),head=node("thead"),tr=node("tr");
- for(const label of ["日期","推估場次"]){const th=node("th",label);th.scope="col";tr.append(th)}head.append(tr);table.append(head);const body=node("tbody"),records=new Map(result.records.map(r=>[r.day,r]));
+ for(const label of ["日期","明確推估","可能場次"]){const th=node("th",label);th.scope="col";tr.append(th)}head.append(tr);table.append(head);const body=node("tbody"),records=new Map(result.records.map(r=>[r.day,r]));
  for(const day of [...new Set([...days,...records.keys(),today])].filter(d=>d.startsWith(month)).sort().reverse()){
-  const r=records.get(day),row=node("tr");row.append(node("td",day.slice(5).replace("-","/")),node("td",r?.observations?String(r.count)+" 場":"—"));body.append(row)
+  const r=records.get(day),row=node("tr");row.append(node("td",day.slice(5).replace("-","/")),node("td",r?.observations?String(r.count)+" 場":"—"),node("td",r?.observations?String(r.possible)+" 場":"—"));body.append(row)
  }
  table.append(body);hist.append(table);box.append(hist);
 }
@@ -115,29 +117,31 @@ function showProfile(id){
  const v=analysis.get(id)||A.analyzeTracks(data,tracks,new Set([id])).get(id);
  const box=$("profile-data");box.replaceChildren();
  const summary=node("div",undefined,"profile-grid");
- const metrics=[["目前排名","#"+p.rank],["活動狀態",getStatus(id,v)],["近 90 分鐘活動",recentLabel(v)],["最近偵測",v?.last?time(v.last):"—"],["近 "+rankMinutes+" 分鐘排名變化",deltaLabel(id)]];
+ const metrics=[["目前排名","#"+p.rank],["活動狀態",getStatus(id,v)],["近 90 分鐘活動",recentLabel(v)],["最近偵測",v?.last?time(v.last):"—"],["最近可能活動",v?.lastPossible?time(v.lastPossible):"—"],["近 "+rankMinutes+" 分鐘排名變化",deltaLabel(id)]];
  for(const [label,value] of metrics){const item=node("div",undefined,"profile-stat");item.append(node("span",label),node("strong",value));summary.append(item)}
  box.append(summary);const stale=staleNotice();if(stale)box.append(node("p",stale,"profile-rank-baseline"));
  const actions=node("div",undefined,"profile-actions"),watchButton=node("button",watched.has(id)?"★ 移除特記戰力":"☆ 加入特記戰力","profile-watch");watchButton.onclick=()=>{toggle(id);$("profile-data").querySelector(".profile-watch")?.focus({preventScroll:true})};actions.append(watchButton);box.append(actions);
  const statsSection=node("section",undefined,"profile-monthly");statsSection.id="profile-monthly";box.append(statsSection);renderMonthStats(id);if(!profileStats.has(id))startMonthStats(id);
- const heading=node("h3","排名變動紀錄"),hist=node("div",undefined,"profile-history profile-movements"),table=node("table"),thead=node("thead"),tr=node("tr");
+ const heading=node("h3","排名／推估對局紀錄"),hist=node("div",undefined,"profile-history profile-movements"),table=node("table"),thead=node("thead"),tr=node("tr");
  for(const label of ["變動時間","排名變化","顯示名稱","可能對手"]){const th=node("th",label);th.scope="col";tr.append(th)}thead.append(tr);table.append(thead);const tbody=node("tbody");
  const changes=A.rankChangeHistory(v?.rankHistory||[]);
  if(!opponentCache.has(id))opponentCache.set(id,A.inferOpponents(data,tracks,id));
  const opponents=opponentCache.get(id);
- for(const h of changes.reverse()){
+ for(const [at,match] of opponents)if(match.from===match.to)changes.push({at,fromRank:match.from,rank:match.to,name:match.name});
+ changes.sort((a,b)=>Date.parse(b.at)-Date.parse(a.at));
+ for(const h of changes){
   const row=node("tr"),cell=node("td"),match=opponents.get(h.at);
   if(!match){cell.textContent="—";cell.title="未能辨識活動或勝負方向"}
   else{
-   const direction=node("span",match.outcome==="win"?"推估勝":"推估負","opponent-direction "+(match.outcome==="win"?"up":"down"));cell.append(direction);
-   for(const c of match.candidates)cell.append(node("div",names[c.name]+"（#"+c.from+"）","opponent-candidate"));
+   const direction=node("span",(match.possible?"可能":"推估")+(match.outcome==="win"?"勝":match.outcome==="loss"?"負":"活動（勝負不明）"),"opponent-direction "+(match.outcome==="win"?"up":match.outcome==="loss"?"down":""));cell.append(direction);
+   for(const c of match.candidates)cell.append(node("div",(match.primary?.id===c.id?"優先：":"候選：")+names[c.name]+"（#"+c.from+"）","opponent-candidate"));
    if(!match.total)cell.append(node("div","未辨識對手","opponent-extra"));
-   else if(match.total>match.candidates.length)cell.append(node("div","另 "+(match.total-match.candidates.length)+" 位反向活動玩家","opponent-extra"));
+   
   }
   row.append(node("td",time(h.at)),node("td","#"+h.fromRank+" → #"+h.rank),node("td",names[h.name]),cell);tbody.append(row)
  }
  if(!changes.length){const row=node("tr"),empty=node("td","尚未偵測到排名變動");empty.colSpan=4;row.append(empty);tbody.append(row)}
- table.append(tbody);hist.append(table);box.append(heading,node("p","時間為觀測到變動的時間。可能對手為同區間反向活動的玩家，依變動前排名接近程度列出最多三名；並非實際配對紀錄。","profile-rank-baseline"),hist);
+ table.append(tbody);hist.append(table);box.append(heading,node("p","同區間配對同時參考活動證據、近期活躍與排名距離；優先候選不等於實際對手。12～20 分鐘快照缺口僅列可能活動。","profile-rank-baseline"),hist);
  if(opening){dialog.showModal();box.scrollTop=0;$("profile-close").focus({preventScroll:true})}
 }
 $("profile-close").onclick=()=>$("profile").close();
