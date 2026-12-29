@@ -2,16 +2,26 @@ import unittest
 from schedule_guard import decision, STEP, too_recent
 from datetime import datetime, timezone
 
+NOW = datetime(2026,12,28,12,5,0,tzinfo=timezone.utc)
+
 class GuardTest(unittest.TestCase):
-    def test_fail_closed(self):
-        self.assertFalse(decision([],lambda _:[],10))
+    def test_no_prior_capture_allows_collection(self):
+        self.assertTrue(decision([],lambda _:[],10,NOW))
+
     def test_success(self):
         r=[{"id":9,"status":"completed"}]
-        self.assertTrue(decision(r,lambda _:[{"steps":[{"name":STEP,"conclusion":"success"}]}],10))
-    def test_failure_after_success(self):
+        self.assertTrue(decision(r,lambda _:[{"steps":[{"name":STEP,"conclusion":"success","started_at":"2026-12-28T12:00:00Z"}]}],10,NOW))
+
+    def test_failure_after_success_allows_next_interval(self):
         r=[{"id":9,"status":"completed"},{"id":8,"status":"completed"},{"id":7,"status":"completed"}]
         j={9:"skipped",8:"failure",7:"success"}
-        self.assertFalse(decision(r,lambda i:[{"steps":[{"name":STEP,"conclusion":j[i]}]}],10))
+        self.assertTrue(decision(r,lambda i:[{"steps":[{"name":STEP,"conclusion":j[i],"started_at":"2026-12-28T12:00:00Z"}]}],10,NOW))
+
+    def test_recent_attempt_skips_duplicate_even_after_failure(self):
+        r=[{"id":9,"status":"completed"}]
+        for conclusion in ("success","failure","cancelled","timed_out"):
+            with self.subTest(conclusion=conclusion):
+                self.assertFalse(decision(r,lambda _:[{"steps":[{"name":STEP,"conclusion":conclusion,"started_at":"2026-12-28T12:03:00Z"}]}],10,NOW))
 
     def test_recent_capture_blocks_duplicate(self):
         step={"started_at":"2026-12-28T12:00:00Z"}

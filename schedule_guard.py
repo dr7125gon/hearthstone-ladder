@@ -1,4 +1,4 @@
-"""On scheduled runs, fail closed after a failed collection until manual reset."""
+"""Avoid duplicate captures without permanently pausing scheduled runs."""
 import os
 from datetime import datetime, timezone
 from github_store import GitHubStore
@@ -18,9 +18,9 @@ def latest_collection(runs, jobs_for, current):
                     return step
     return None
 
-def decision(runs, jobs_for, current):
+def decision(runs, jobs_for, current, now=None):
     step = latest_collection(runs, jobs_for, current)
-    return bool(step and step.get("conclusion") == "success")
+    return not too_recent(step, now or datetime.now(timezone.utc))
 
 def too_recent(step, now, minimum_seconds=240):
     """Avoid overlapping native and external schedules, based on source capture start."""
@@ -34,11 +34,8 @@ def main():
     runs = g.request("GET", f"{g.base}/actions/workflows/capture.yml/runs?per_page=20")["workflow_runs"]
     def jobs_for(rid):
         return g.request("GET", f"{g.base}/actions/runs/{rid}/jobs?per_page=50")["jobs"]
-    step = latest_collection(runs, jobs_for, os.environ["GITHUB_RUN_ID"])
-    if not step or step.get("conclusion") != "success":
-        raise RuntimeError("Automatic capture paused: latest completed collection failed or no safe collection. Inspect logs and retry manually.")
-    collect = not too_recent(step, datetime.now(timezone.utc))
-    print("Previous collection completed safely; " + ("automatic capture permitted" if collect else "recent capture, skip duplicate"))
+    collect = decision(runs, jobs_for, os.environ["GITHUB_RUN_ID"])
+    print("Automatic capture permitted (previous failure does not pause scheduling)" if collect else "Recent capture, skip duplicate")
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
         out.write(f"collect={str(collect).lower()}\n")
 

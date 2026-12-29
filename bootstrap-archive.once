@@ -1,1 +1,1 @@
-Recovery after confirmed leaderboard movement during capture; normal source drift now skips only that snapshot.
+Recovery capture after removing indefinite failure latch; invalid snapshots remain rejected.

@@ -28,7 +28,7 @@ python collector.py show examples/sample_ap_standard_s158_top500.sqlite
 
 不需個人 token、R2、額外帳號或伺服器。Actions 使用該 repo 的自動 GITHUB_TOKEN（contents: write）。
 GitHub 若不允許 workflow 寫入 releases、強制 immutable releases、或服務限制頻繁替換資產，須改用其他持久儲存方式。
-正式排程啟用，但若最近一筆實際擷取失敗或無法確認成功會停送官方請求，須排除問題後手動執行一次成功才恢復。注意公開 repo 會公開 Releases 的玩家顯示名及歷史快照。
+正式排程啟用；單次擷取失敗只捨棄該輪，不會無限期暫停後續排程。下一個排程可重新擷取，四分鐘內已嘗試擷取則略過重複執行；原本的資料一致性、請求速率限制、HTTP 403/429 停止該輪及手動暫停設定均保留。注意公開 repo 會公開 Releases 的玩家顯示名及歷史快照。
 
 ## 資料庫及保留規則
 - GitHub Release tag：`ladder-data-s158`（賽季數字隨官方變更）。
