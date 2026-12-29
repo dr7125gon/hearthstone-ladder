@@ -72,12 +72,12 @@ function buildTracks(data){
  return {rows,transitions,histories,latest:rows.at(-1).map((id,i)=>({id,rank:i+1,name:snaps.at(-1).ranks[i]}))};
 }
 function analyzeTracks(data,tracks,selected){
- const out=new Map([...selected].map(id=>[id,{count:0,last:null,observations:0,rankHistory:tracks.histories.get(id)||[]}]));
+ const out=new Map([...selected].map(id=>[id,{count:0,last:null,observations:0,rankHistory:tracks.histories.get(id)||[],events:[],lastObservation:null}]));
  for(let k=1;k<data.snapshots.length;k++){
   const t=tracks.transitions[k];if(!t.valid)continue;
   for(const [id,c] of compare(tracks.rows[k-1],tracks.rows[k],selected)){
    if(t.renames.has(id))continue; // suspected rename itself is never an activity observation
-   const v=out.get(id);v.observations++;if(c.score>0){v.count++;v.last=data.snapshots[k].end}
+   const v=out.get(id);v.observations++;v.lastObservation=data.snapshots[k].end;if(c.score>0){v.count++;v.last=v.lastObservation;v.events.push(v.last)}
   }
  }
  return out;
@@ -120,6 +120,51 @@ function rankChangeHistory(history){
  }
  return changes;
 }
-const api={rankChangeHistory,uniqRanks,compare,analyze,status,nearby,link,buildTracks,analyzeTracks,resolveWatch,rankChanges};
+// Fixed recent window, independent of the number of snapshots loaded.
+function recentCount(record,reference,minutes=90){
+ const since=reference-minutes*60000;
+ if(!record?.lastObservation||Date.parse(record.lastObservation)<since)return null;
+ return record.events.filter(at=>Date.parse(at)>=since&&Date.parse(at)<=reference).length;
+}
+function taipeiDay(at){
+ return new Date(Date.parse(at)+8*3600000).toISOString().slice(0,10);
+}
+// Walk backward from the exact currently displayed player. Link the full
+// ranking at each boundary, including across daily files with different
+// name dictionaries. Stop on unresolved identity rather than guessing.
+async function monthlyActivity(anchor,rank,days,loadDay,month,onProgress=()=>{},cancelled=()=>false){
+ const stats=new Map(),get=day=>{if(!stats.has(day))stats.set(day,{day,count:0,observations:0});return stats.get(day)};
+ let current=anchor.snapshot,currentNames=anchor.names,j=rank-1,unresolved=false;
+ if(taipeiDay(current.end).startsWith(month))get(taipeiDay(current.end));
+ for(const day of days){
+  if(cancelled())throw Error("已取消");
+  const daily=await loadDay(day);
+  for(let k=daily.snapshots.length-1;k>=0;k--){
+   if(cancelled())throw Error("已取消");
+   const previous=daily.snapshots[k];
+   if(Date.parse(previous.end)>=Date.parse(current.end))continue;
+   const observedDay=taipeiDay(current.end);
+   if(!observedDay.startsWith(month))break;
+   const valid=validInterval(previous,current);
+   // IDs only agree inside the same name dictionary.
+   const before=previous.ranks.map(n=>daily.names[n]),after=current.ranks.map(n=>currentNames[n]);
+   const matching=link(before,after,valid),i=matching.back.get(j);
+   if(i===undefined){unresolved=true;break}
+   if(valid&&!matching.aliases.has(j)){
+    const beforeIds=before.map((_,n)=>n),afterIds=after.map((_,n)=>matching.back.get(n)??(-n-1));
+    const c=compare(beforeIds,afterIds,new Set([i])).get(i);
+    if(c){const row=get(observedDay);row.observations++;if(c.score>0)row.count++}
+   }
+   current=previous;currentNames=daily.names;j=i;
+   if(taipeiDay(current.end).startsWith(month))get(taipeiDay(current.end));
+   if(k%12===0)await new Promise(resolve=>setTimeout(resolve,0));
+  }
+  onProgress(stats);
+  if(unresolved||!taipeiDay(current.end).startsWith(month))break;
+ }
+ const records=[...stats.values()].sort((a,b)=>b.day.localeCompare(a.day));
+ return {records,total:records.reduce((sum,r)=>sum+r.count,0),observations:records.reduce((sum,r)=>sum+r.observations,0),unresolved};
+}
+const api={recentCount,taipeiDay,monthlyActivity,rankChangeHistory,uniqRanks,compare,analyze,status,nearby,link,buildTracks,analyzeTracks,resolveWatch,rankChanges};
 if(typeof module!=="undefined"&&module.exports)module.exports=api;else root.LadderAnalysis=api;
 })(typeof window!=="undefined"?window:globalThis);

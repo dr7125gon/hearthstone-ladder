@@ -1,6 +1,8 @@
 """Build website with raw recent leaderboard snapshots from GitHub Releases."""
 from pathlib import Path
 import re
+import json
+import hashlib
 import shutil
 import tempfile
 from github_store import GitHubStore, MARKER, TAG, ASSET
@@ -20,18 +22,27 @@ def main():
         return
     latest = max(rels,key=lambda r:int(TAG.fullmatch(r["tag_name"])[1]))
     season = int(TAG.fullmatch(latest["tag_name"])[1])
-    days = sorted({m[1] for a in store.assets(latest) if (m:=ASSET.fullmatch(a.get("name",""))) and a.get("state")=="uploaded"})[-2:]
+    days = sorted({m[1] for a in store.assets(latest) if (m:=ASSET.fullmatch(a.get("name",""))) and a.get("state")=="uploaded"})
     if not days:
         raise RuntimeError("Latest production release has no archived days")
     with tempfile.TemporaryDirectory() as tmp:
         paths=[]
+        history = dest / "data/history"
+        history.mkdir(parents=True, exist_ok=True)
+        manifest = []
         for day in days:
             path=Path(tmp)/f"{day}.sqlite"
             store.download_if_exists(f"season/{season}/{day}.sqlite",path)
             if not path.exists():
                 raise RuntimeError("Expected daily archive missing")
-            paths.append(path)
+            if day in days[-2:]:
+                paths.append(path)
+            revision = hashlib.sha256(path.read_bytes()).hexdigest()[:16]
+            filename = f"{day}-{revision}.json.gz"
+            export([path], history/filename, limit=None, sample=False)
+            manifest.append({"day": day, "file": filename})
         export(paths,dest/"data/latest.json",limit=24,sample=False)
+        (history/"index.json").write_text(json.dumps({"format":1,"season":season,"days":manifest},separators=(",",":")), encoding="utf-8")
 
 if __name__=="__main__":
     main()

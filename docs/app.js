@@ -1,14 +1,17 @@
 "use strict";
 const $=id=>document.getElementById(id),A=window.LadderAnalysis,PAGE=100;
 let data=null,limit=100,onlyWatch=false,page=1,analysis=new Map(),names=[],tracks=null,byId=new Map(),selected=new Set(),topScope=new Set(),rankMinutes=15,rankDelta={changes:new Map(),baseline:null},watch=[],watched=new Map(),profileId=null;
+let archiveEnabled=false,profileStats=new Map(),archiveGeneration=0;
 try{watch=JSON.parse(localStorage.getItem("ladder.watch.v2")||"null")||JSON.parse(localStorage.getItem("ladder.watch.v1")||"[]").map(name=>({name,rank:null,season:null}));if(!Array.isArray(watch))watch=[]}catch{}
 function persist(){try{localStorage.setItem("ladder.watch.v2",JSON.stringify(watch))}catch{}}
 function node(tag,text,cls){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n}
 function time(t){return new Intl.DateTimeFormat("zh-TW",{timeZone:"Asia/Taipei",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hour12:false}).format(new Date(t))}
 function validate(d){if(d.format!==1||d.region!=="AP"||d.mode!=="standard"||!Array.isArray(d.names)||!Array.isArray(d.snapshots)||!d.snapshots.length||d.names.some(x=>typeof x!=="string"))throw Error("不支援的快照格式");for(const s of d.snapshots){if(!Array.isArray(s.ranks)||s.ranks.length>10000||!Number.isFinite(Date.parse(s.start))||!Number.isFinite(Date.parse(s.end))||s.ranks.some(x=>!Number.isInteger(x)||x<0||x>=d.names.length))throw Error("快照內容無效")}return d}
-function install(d,imported=false){data=validate(d);names=d.names;tracks=A.buildTracks(d);byId=new Map(tracks.latest.map(p=>[p.id,p]));rankDelta=A.rankChanges(d,tracks,rankMinutes);page=1;profileId=null;if($("profile").open)$("profile").close();calculate(!imported&&!d.sample)}
+function install(d,imported=false){data=validate(d);archiveEnabled=!imported&&!d.sample;profileStats=new Map();archiveGeneration++;names=d.names;tracks=A.buildTracks(d);byId=new Map(tracks.latest.map(p=>[p.id,p]));rankDelta=A.rankChanges(d,tracks,rankMinutes);page=1;profileId=null;if($("profile").open)$("profile").close();calculate(!imported&&!d.sample)}
 function resolve(refresh=false){watched=new Map();watch.forEach((w,i)=>{const p=A.resolveWatch(w,tracks,names,data.season);if(!p||watched.has(p.id))return;watched.set(p.id,i);if(refresh){w.name=names[p.name];w.rank=p.rank;w.season=data.season}});if(refresh)persist()}
 function staleNotice(){if(!data||data.sample)return "";const age=Math.floor((Date.now()-Date.parse(data.snapshots.at(-1).end))/60000);return age>=20?"資料過舊：距最新快照已 "+age+" 分鐘，活動狀態僅供參考。":""}
+function referenceTime(){return data.sample?Date.parse(data.snapshots.at(-1).end):Date.now()}
+function recentLabel(v){const n=A.recentCount(v,referenceTime());return n===null?"—":String(n)}
 function getStatus(id,record=analysis.get(id)){if(!data||!byId.has(id))return "未知";return A.status(record,data.sample?Date.parse(data.snapshots.at(-1).end):Date.now())}
 function calculate(refresh=false){if(!data)return;resolve(refresh);topScope=new Set(tracks.latest.slice(0,limit).map(p=>p.id));selected=new Set(topScope);for(const id of watched.keys())selected.add(id);analysis=A.analyzeTracks(data,tracks,selected);render()}
 function toggle(id){const p=byId.get(id);if(!p)return;if(watched.has(id))watch.splice(watched.get(id),1);else watch.push({name:names[p.name],rank:p.rank,season:data.season});persist();calculate()}
@@ -27,7 +30,7 @@ function render(){
  $("watch-only").setAttribute("aria-pressed",String(onlyWatch));const q=$("search").value.trim().toLowerCase();
  const rows=tracks.latest.filter(p=>(!onlyWatch||watched.has(p.id))&&(!q||names[p.name].toLowerCase().includes(q)));
  const numPages=Math.max(1,Math.ceil(rows.length/PAGE));page=Math.min(page,numPages);$("rows").replaceChildren();
- for(const {id,rank,name:label} of rows.slice((page-1)*PAGE,page*PAGE)){const tr=node("tr"),name=node("button",names[label],"name");name.setAttribute("aria-haspopup","dialog");name.onclick=()=>showProfile(id);const td=node("td");td.append(name);const st=selected.has(id)?getStatus(id):"未分析",stTd=node("td");stTd.append(node("span",st,"status "+(st==="活躍中"?"active":st==="疑似活躍"?"possible":"")));const v=analysis.get(id),evidence=node("td",v?.observations?String(v.count):"—"),starTd=node("td");starTd.append(star(id));const delta=node("td",deltaLabel(id),deltaClass(id));if(!rankDelta.changes.has(id))delta.title="無法確認此時間區間的排名";tr.append(node("td","#"+rank),td,delta,stTd,evidence,starTd);$("rows").append(tr)}
+ for(const {id,rank,name:label} of rows.slice((page-1)*PAGE,page*PAGE)){const tr=node("tr"),name=node("button",names[label],"name");name.setAttribute("aria-haspopup","dialog");name.onclick=()=>showProfile(id);const td=node("td");td.append(name);const st=selected.has(id)?getStatus(id):"未分析",stTd=node("td");stTd.append(node("span",st,"status "+(st==="活躍中"?"active":st==="疑似活躍"?"possible":"")));const v=analysis.get(id),evidence=node("td",recentLabel(v)),starTd=node("td");starTd.append(star(id));const delta=node("td",deltaLabel(id),deltaClass(id));if(!rankDelta.changes.has(id))delta.title="無法確認此時間區間的排名";tr.append(node("td","#"+rank),td,delta,stTd,evidence,starTd);$("rows").append(tr)}
  if(!rows.length){const tr=node("tr"),td=node("td","沒有符合條件的玩家");td.colSpan=6;tr.append(td);$("rows").append(tr)}
  $("page").textContent=page+" / "+numPages;$("page-top").textContent="/ "+numPages;$("page-jump").value=page;$("page-jump").max=numPages;
  for(const key of ["prev","prev-top"])$(key).disabled=page<=1;
@@ -40,17 +43,77 @@ function render(){
  if(q){for(const p of tracks.latest.filter(p=>names[p.name].toLowerCase().includes(q)).slice(0,50)){const row=node("span",undefined,"result");const name=node("button","#"+p.rank+" "+names[p.name],"name");name.setAttribute("aria-haspopup","dialog");name.onclick=()=>showProfile(p.id);row.append(name,star(p.id));$("matches").append(row)}if(!$("matches").children.length)$("matches").textContent="找不到名稱。"}
  if(profileId!==null)showProfile(profileId);
 }
+async function archiveJSON(path,compressed=false){
+ const response=await fetch(path,{cache:compressed?"default":"no-store"});
+ if(!response.ok)throw Error("無法載入歷史快照");
+ if(!compressed)return response.json();
+ if(typeof DecompressionStream==="undefined")throw Error("瀏覽器不支援歷史資料解壓縮");
+ const raw=await response.arrayBuffer(),bytes=new Uint8Array(raw);
+ return bytes[0]===31&&bytes[1]===139?new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream("gzip"))).json():JSON.parse(new TextDecoder().decode(raw));
+}
+function renderMonthStats(id){
+ if(profileId!==id)return;
+ const box=$("profile-monthly");if(!box)return;
+ const state=profileStats.get(id);box.replaceChildren(node("h3","推估對局紀錄"));
+ const desc=node("p","一次可辨識活動區間計為 1 場推估，可能漏記或誤判，不是實際對局紀錄。","profile-rank-baseline");box.append(desc);
+ if(!state){const b=node("button","載入本月場次","profile-watch");b.onclick=()=>startMonthStats(id);box.append(b);return}
+ if(state.status==="loading"){box.append(node("p",state.progress||"正在讀取歷史快照…","profile-rank-baseline"));if(!state.result)return}
+ if(state.status==="error"){box.append(node("p",state.message));const b=node("button","重新載入","profile-watch");b.onclick=()=>startMonthStats(id);box.append(b);return}
+ const {result,today,month,partial,days}=state;
+ const todayRecord=result.records.find(r=>r.day===today),grid=node("div",undefined,"profile-grid");
+ for(const [label,value] of [["今日推估場次",todayRecord?.observations?String(todayRecord.count)+" 場":"—"],[month+" 累計推估"+(state.status==="loading"?"（計算中）":""),result.observations?String(result.total)+" 場":"—"]]){
+  const item=node("div",undefined,"profile-stat");item.append(node("span",label),node("strong",value));grid.append(item)
+ }
+ box.append(grid);
+ const note=state.status==="loading"?"尚在分析更早日期。":partial?"僅統計目前可載入的快照，非完整月份。":result.unresolved?"較早紀錄無法可靠配對，累計只包含已辨識的區間。":"從本月已保存的快照開始統計。";
+ box.append(node("p",note,"profile-rank-baseline"));
+ const hist=node("div",undefined,"profile-history"),table=node("table"),head=node("thead"),tr=node("tr");
+ for(const label of ["日期","推估場次"]){const th=node("th",label);th.scope="col";tr.append(th)}head.append(tr);table.append(head);const body=node("tbody"),records=new Map(result.records.map(r=>[r.day,r]));
+ for(const day of [...new Set([...days,...records.keys(),today])].filter(d=>d.startsWith(month)).sort().reverse()){
+  const r=records.get(day),row=node("tr");row.append(node("td",day.slice(5).replace("-","/")),node("td",r?.observations?String(r.count)+" 場":"—"));body.append(row)
+ }
+ table.append(body);hist.append(table);box.append(hist);
+}
+async function startMonthStats(id){
+ const p=byId.get(id),source=data,generation=archiveGeneration;if(!p)return;
+ const state={status:"loading",progress:"正在讀取歷史快照…"};profileStats.set(id,state);renderMonthStats(id);
+ const active=()=>generation===archiveGeneration&&profileStats.get(id)===state;
+ try{
+  const anchor={snapshot:source.snapshots.at(-1),names:source.names},today=A.taipeiDay(archiveEnabled?new Date().toISOString():anchor.snapshot.end),month=today.slice(0,7);
+  let days,loadDay,partial=!archiveEnabled;
+  if(archiveEnabled){
+   try{
+    const manifest=await archiveJSON("data/history/index.json");
+    if(manifest.format!==1||manifest.season!==source.season||!Array.isArray(manifest.days))throw Error("歷史資料版本不相符");
+    const files=new Map(manifest.days.filter(d=>/^\d{4}-\d{2}-\d{2}$/.test(d.day)&&typeof d.file==="string"&&d.file.startsWith(d.day+"-")&&/^[0-9-]+[a-f0-9]{16}\.json\.gz$/.test(d.file)&&d.day<=today).map(d=>[d.day,d.file]));
+    days=[...files.keys()].sort().reverse();
+    // Include the preceding day across midnight, but no unrelated old months.
+    const previous=new Date(Date.parse(month+"-01T00:00:00Z")-86400000).toISOString().slice(0,10);
+    days=days.filter(d=>d>=previous);
+    loadDay=async day=>{const d=validate(await archiveJSON("data/history/"+files.get(day),true));if(d.season!==source.season)throw Error("賽季不相符");return d};
+   }catch{partial=true}
+  }
+  if(partial){days=[...new Set(source.snapshots.map(s=>A.taipeiDay(s.end)))].sort().reverse();loadDay=async day=>({...source,snapshots:source.snapshots.filter(s=>A.taipeiDay(s.end)===day)})}
+  let done=0;
+  const result=await A.monthlyActivity(anchor,p.rank,days,loadDay,month,stats=>{
+   const records=[...stats.values()];Object.assign(state,{today,month,partial,days,result:{records,total:records.reduce((sum,r)=>sum+r.count,0),observations:records.reduce((sum,r)=>sum+r.observations,0)}});
+   state.progress="已分析 "+(++done)+" / "+days.length+" 日…";if(active())renderMonthStats(id)
+  },()=>!active());
+  if(active()){Object.assign(state,{status:"done",result,today,month,partial,days});renderMonthStats(id)}
+ }catch(e){if(active()){Object.assign(state,{status:"error",message:"歷史資料讀取失敗："+e.message});renderMonthStats(id)}}
+}
 function showProfile(id){
  const dialog=$("profile"),p=byId.get(id);if(!p){if(dialog.open)dialog.close();profileId=null;return}
- const opening=!dialog.open;profileId=id;$("profile-title").textContent=names[p.name];
+ const opening=!dialog.open;if(profileId!==id&&profileStats.get(profileId)?.status==="loading")profileStats.delete(profileId);profileId=id;$("profile-title").textContent=names[p.name];
  // Inspect any searched player on demand, without enlarging the live analysis scope.
  const v=analysis.get(id)||A.analyzeTracks(data,tracks,new Set([id])).get(id);
  const box=$("profile-data");box.replaceChildren();
  const summary=node("div",undefined,"profile-grid");
- const metrics=[["目前排名","#"+p.rank],["活動狀態",getStatus(id,v)],["近期活動次數",v?.observations?String(v.count):"—"],["最近偵測",v?.last?time(v.last):"—"],["近 "+rankMinutes+" 分鐘排名變化",deltaLabel(id)]];
+ const metrics=[["目前排名","#"+p.rank],["活動狀態",getStatus(id,v)],["近 90 分鐘活動",recentLabel(v)],["最近偵測",v?.last?time(v.last):"—"],["近 "+rankMinutes+" 分鐘排名變化",deltaLabel(id)]];
  for(const [label,value] of metrics){const item=node("div",undefined,"profile-stat");item.append(node("span",label),node("strong",value));summary.append(item)}
  box.append(summary);const stale=staleNotice();if(stale)box.append(node("p",stale,"profile-rank-baseline"));
  const actions=node("div",undefined,"profile-actions"),watchButton=node("button",watched.has(id)?"★ 移除特記戰力":"☆ 加入特記戰力","profile-watch");watchButton.onclick=()=>{toggle(id);$("profile-data").querySelector(".profile-watch")?.focus({preventScroll:true})};actions.append(watchButton);box.append(actions);
+ const statsSection=node("section",undefined,"profile-monthly");statsSection.id="profile-monthly";box.append(statsSection);renderMonthStats(id);if(!profileStats.has(id))startMonthStats(id);
  const heading=node("h3","排名變動紀錄"),hist=node("div",undefined,"profile-history"),table=node("table"),thead=node("thead"),tr=node("tr");
  for(const label of ["變動時間","排名變化","顯示名稱"]){const th=node("th",label);th.scope="col";tr.append(th)}thead.append(tr);table.append(thead);const tbody=node("tbody");
  const changes=A.rankChangeHistory(v?.rankHistory||[]);
@@ -60,7 +123,7 @@ function showProfile(id){
  if(opening){dialog.showModal();box.scrollTop=0;$("profile-close").focus({preventScroll:true})}
 }
 $("profile-close").onclick=()=>$("profile").close();
-$("profile").addEventListener("close",()=>{profileId=null});
+$("profile").addEventListener("close",()=>{if(profileStats.get(profileId)?.status==="loading")profileStats.delete(profileId);profileId=null});
 $("profile").addEventListener("click",event=>{if(event.target===$("profile"))$("profile").close()});
 async function load(){try{const response=await fetch("data/latest.json",{cache:"no-store"});if(!response.ok)throw Error("找不到資料");install(await response.json())}catch(e){$("notice").textContent="尚無可載入的快照："+e.message}}
 $("watch-add").onclick=()=>{if(!data)return;const name=$("search").value.trim();if(!name||name.length>100)return;const matches=tracks.latest.filter(p=>names[p.name]===name);if(matches.length===1){if(!watched.has(matches[0].id))toggle(matches[0].id);$("search").value="";page=1;render()}else if(matches.length>1){$("notice").textContent="請在搜尋結果中選擇對應排名的星號。"}else{$("notice").textContent="目前找不到這個玩家，請確認名字。"}};$("reload").onclick=load;$("apply").onclick=()=>{limit=Math.max(1,Math.min(10000,Math.trunc(Number($("limit").value)||100)));$("limit").value=limit;page=1;calculate()};$("search").oninput=()=>{page=1;render()};$("watch-only").onclick=()=>{onlyWatch=!onlyWatch;page=1;render()};$("prev").onclick=()=>changePage(page-1,true);$("next").onclick=()=>changePage(page+1,true);$("prev-top").onclick=()=>changePage(page-1);$("next-top").onclick=()=>changePage(page+1);$("page-jump").onchange=()=>changePage(Number($("page-jump").value));$("import").onchange=async e=>{const file=e.target.files[0];if(!file)return;try{install(JSON.parse(await file.text()),true);$("notice").textContent="本機匯入的歷史資料，不代表目前即時狀態。"}catch(err){$("notice").textContent=err.message}};for(let m=5;m<=120;m+=5){const option=node("option",m+" 分鐘");option.value=m;$("rank-minutes").append(option)}

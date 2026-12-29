@@ -117,3 +117,31 @@ assert.deepEqual(A.rankChangeHistory(history),[
 assert.deepEqual(A.rankChangeHistory(history.slice(0,2)),[]);
 assert.deepEqual(A.rankChangeHistory([]),[]);
 console.log("Personal rank movement history tests passed");
+
+// Daily files use independent name dictionaries. Midnight belongs to Taipei.
+async function testMonthly(){
+ const s=(end,ranks)=>({end,start:new Date(Date.parse(end)-60000).toISOString(),ranks});
+ const earlier={names:["P","A","B","C"],snapshots:[
+  s("2026-12-28T15:49:00Z",[1,2,0,3]),
+  s("2026-12-28T15:54:00Z",[0,1,2,3]),
+  s("2026-12-28T15:59:00Z",[0,1,2,3])
+ ]};
+ const later={names:["A","P","C","B"],snapshots:[
+  s("2026-12-28T16:04:00Z",[0,3,1,2]),
+  s("2026-12-28T16:09:00Z",[1,0,3,2])
+ ]};
+ const anchor={snapshot:later.snapshots.at(-1),names:later.names};
+ const result=await A.monthlyActivity(anchor,1,["2026-12-29","2026-12-28"],async day=>day.endsWith("29")?later:earlier,"2026-12");
+ assert.deepEqual(result.records,[{day:"2026-12-29",count:2,observations:2},{day:"2026-12-28",count:1,observations:2}]);
+ assert.equal(result.total,3);assert.equal(result.unresolved,false);
+ const t=A.buildTracks(later),r=A.analyzeTracks(later,t,new Set([t.latest[0].id])).get(t.latest[0].id);
+ assert.equal(A.recentCount(r,Date.parse("2026-12-28T16:30:00Z")),1);
+ assert.equal(A.recentCount(r,Date.parse("2026-12-28T17:39:00Z")),1);
+ assert.equal(A.recentCount(r,Date.parse("2026-12-28T17:39:01Z")),null);
+ // An interval outside 12 minutes does not imply a game.
+ const gap={names:earlier.names,snapshots:[s("2026-12-28T15:00:00Z",[1,2,0,3])]};
+ const g=await A.monthlyActivity(anchor,1,["x"],async()=>gap,"2026-12");
+ assert.equal(g.total,0);assert.equal(g.observations,0);
+ console.log("Monthly activity, independent dictionaries, midnight, gaps and recent window passed");
+}
+testMonthly().catch(e=>{console.error(e);process.exitCode=1});

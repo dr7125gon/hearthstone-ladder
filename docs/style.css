@@ -41,3 +41,5 @@ select{font:inherit;color:inherit;background:#101725;border:1px solid var(--line
 .rank-delta.down{color:#ee8d91;font-weight:650}
 .watch-status{color:var(--muted);font-size:11px;margin-left:8px}
 .profile-rank-baseline{font-size:12px;margin:0 0 10px}
+
+.profile-monthly{margin:0 0 20px}.profile-monthly .profile-history{max-height:240px;overflow:auto}.profile-monthly .profile-history th{position:sticky;top:0;background:var(--panel)}.profile-monthly .profile-history td:first-child,.profile-monthly .profile-history th:first-child{width:50%}.profile-monthly .profile-history th:nth-child(2){width:50%}
