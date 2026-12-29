@@ -14,6 +14,6 @@
 6. 確認 Worker 的 Cron 執行日誌出現 capture dispatched；GitHub Actions 新增 workflow_dispatch 執行；
    確認完整快照的收集步驟成功、Release SQLite 更新，及 Pages 最近原始快照更新。
 
-若擷取失敗，兩端停止自動擷取，排除問題後在 GitHub Actions 手動執行 Capture AP Standard ladder（automatic 保持 false）。
+若擷取失敗，下個排程仍會自動執行，不因上一輪失敗、取消或逾時永久暫停。兩端仍保留重疊及四分鐘內重複執行的保護。若使用手動貼入 Worker 的方式，GitHub 更新後須重新貼入 worker.js 並 Deploy，不必重設 Secret 或 Cron。
 Token 即將過期時須更新 Worker Secret。可移除 Cron Trigger 暫停外部排程。
 GitHub 仍可能有 runner 排隊或擷取本身失敗；本配置不承諾精準五分鐘。

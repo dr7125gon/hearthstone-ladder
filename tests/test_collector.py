@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from dataclasses import replace
 
-from collector import rescue_prefix, RecoverableCaptureError, SnapshotDrift, CaptureError, Page, Snapshot, collect, parse_page, save_snapshot, read_rows, prune_candidates
+from collector import rescue_prefix, RecoverableCaptureError, SeasonDrift, SnapshotDrift, CaptureError, Page, Snapshot, collect, parse_page, save_snapshot, read_rows, prune_candidates
 
 
 def fake_data(page, total=51, season=158):
@@ -43,7 +43,7 @@ class Tests(unittest.TestCase):
         self.assertEqual(p.rows[-1], (30, "P30"))
 
     def test_wrong_season(self):
-        with self.assertRaises(CaptureError):
+        with self.assertRaises(SeasonDrift):
             parse_page(fake_data(1, season=157), 1, None, 50)
 
     def test_invalid_rank(self):
@@ -148,6 +148,25 @@ class Tests(unittest.TestCase):
                 return p
         with self.assertRaises(SnapshotDrift):
             rescue_prefix(MovingBoundary(total=300), 300)
+
+    def test_season_mismatch_retries_then_rescues(self):
+        from unittest.mock import patch
+        from collector import main
+        snap = rescue_prefix(FakeClient(total=100), 100)
+        with patch("sys.argv", ["collector", "collect", "--limit", "100", "--drift-retries", "1", "--rescue-prefix"]), patch("collector.collect", side_effect=SeasonDrift("bad season")) as full, patch("collector.rescue_prefix", return_value=snap) as rescue, patch("collector.save_snapshot") as save, patch("collector.time.sleep"):
+            main()
+            self.assertEqual(full.call_count, 2)
+            rescue.assert_called_once()
+            save.assert_called_once()
+
+    def test_rescue_season_change_discards_even_valid_prefix(self):
+        class ChangedSeason(FakeClient):
+            def get(self, page, season, limit):
+                if page == 6:
+                    raise SeasonDrift("changed season")
+                return super().get(page, season, limit)
+        with self.assertRaises(SeasonDrift):
+            rescue_prefix(ChangedSeason(total=400), 400)
 
     def test_missing_page_rejected(self):
         with self.assertRaises(CaptureError):

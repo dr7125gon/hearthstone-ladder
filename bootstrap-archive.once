@@ -1,1 +1,1 @@
-Recovery capture after removing indefinite failure latch; invalid snapshots remain rejected.
+Recovery capture: retry inconsistent seasons and continue all future schedules.

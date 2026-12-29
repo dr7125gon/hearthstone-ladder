@@ -44,6 +44,10 @@ class SnapshotDrift(RecoverableCaptureError):
     """Expected source movement during capture; discard and wait for next interval."""
 
 
+class SeasonDrift(SnapshotDrift):
+    """Source season metadata disagrees; retry from page 1, never mix seasons."""
+
+
 def utc_now():
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds")
 
@@ -64,7 +68,7 @@ def parse_page(data: dict, page: int, season: int | None, limit: int) -> Page:
         actual = int(data["seasonId"])
         seasons = tuple(int(s["season_id"]) for s in data["seasonMetaData"][REGION][MODE]["seasons"])
         if not seasons or actual != seasons[0] or (season is not None and actual != season):
-            raise CaptureError("Unexpected or changed current season")
+            raise SeasonDrift("Unexpected or changed current season")
         lb = data["leaderboard"]
         total = int(lb["pagination"]["totalSize"])
         pages = int(lb["pagination"]["totalPages"])
@@ -169,7 +173,7 @@ def collect(client, limit: int, workers: int = 2) -> Snapshot:
     pages = {1: first}
     def validate(p: Page):
         if p.season != first.season or p.seasons[:2] != first.seasons[:2]:
-            raise CaptureError("Season changed during capture")
+            raise SeasonDrift("Season changed during capture")
         if min(p.total, limit) != count:
             raise SnapshotDrift("Tracked population changed during capture")
     def check_boundary(i):
@@ -249,7 +253,7 @@ def rescue_prefix(client, limit: int) -> Snapshot:
     def read(i):
         p = client.get(i, first.season, limit)
         if p.season != first.season or p.seasons[:2] != first.seasons[:2]:
-            raise CaptureError("Season changed during rescue")
+            raise SeasonDrift("Season changed during rescue")
         if min(p.total, limit) != count:
             raise SnapshotDrift("Tracked population changed during rescue")
         return p
@@ -267,6 +271,9 @@ def rescue_prefix(client, limit: int) -> Snapshot:
                 raise SnapshotDrift("Rescue boundary changed")
             if any(a[i].rows != b[i].rows for i in indices):
                 raise SnapshotDrift("Unstable rescue group")
+        except SeasonDrift:
+            # A season mismatch invalidates the entire rescue, even its earlier prefix.
+            raise
         except RecoverableCaptureError as exc:
             print(f"Rescue stopped at rank {(lo-1)*PAGE_SIZE+1}: {exc}", flush=True)
             break

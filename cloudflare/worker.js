@@ -1,7 +1,6 @@
 // Cloudflare Workers: only call GitHub's Actions API, never Blizzard directly.
 // Add GITHUB_TOKEN as an encrypted Worker Secret, not in source code.
 const api = "https://api.github.com/repos/dr7125gon/hearthstone-ladder/actions/workflows/capture.yml";
-const blocked = new Set(["failure","cancelled","timed_out","action_required","startup_failure"]);
 export async function trigger(env, request = fetch, now = Date.now()) {
   if (!env.GITHUB_TOKEN) throw Error("GITHUB_TOKEN secret is not configured");
   const headers = {
@@ -15,7 +14,7 @@ export async function trigger(env, request = fetch, now = Date.now()) {
   const {workflow_runs: runs} = await recent.json();
   if (!Array.isArray(runs)) throw Error("GitHub returned invalid run history");
   if (runs.some(r => r.status !== "completed")) return "skip: capture already queued or running";
-  if (runs[0] && blocked.has(runs[0].conclusion)) return "paused: latest capture failed, manual recovery required";
+  // A failed run never disables future scheduled attempts.
   // Allow 5-minute capture starts; avoid dispatching twice in the same short interval.
   const lastStart = Date.parse(runs[0]?.run_started_at || runs[0]?.created_at || "");
   if (Number.isFinite(lastStart) && now - lastStart < 240000) return "skip: recent capture";
