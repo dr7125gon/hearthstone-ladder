@@ -55,7 +55,7 @@ function renderMonthStats(id){
  if(profileId!==id)return;
  const box=$("profile-monthly");if(!box)return;
  const state=profileStats.get(id);box.replaceChildren(node("h3","推估對局紀錄"));
- const desc=node("p","一次可辨識活動區間計為 1 場推估，可能漏記或誤判，不是實際對局紀錄。","profile-rank-baseline");box.append(desc);
+ const desc=node("p","一次可辨識活動區間計為 1 場推估。原地對局按相對排名推測勝負，完全無變動的對局無法辨識。","profile-rank-baseline");box.append(desc);
  if(!state){const b=node("button","載入本月場次","profile-watch");b.onclick=()=>startMonthStats(id);box.append(b);return}
  if(state.status==="loading"){box.append(node("p",state.progress||"正在讀取歷史快照…","profile-rank-baseline"));if(!state.result)return}
  if(state.status==="error"){box.append(node("p",state.message));const b=node("button","重新載入","profile-watch");b.onclick=()=>startMonthStats(id);box.append(b);return}
@@ -64,6 +64,12 @@ function renderMonthStats(id){
  for(const [label,value] of [["今日推估場次",todayRecord?.observations?String(todayRecord.count)+" 場":"—"],[month+" 累計推估"+(state.status==="loading"?"（計算中）":""),result.observations?String(result.total)+" 場":"—"]]){
   const item=node("div",undefined,"profile-stat");item.append(node("span",label),node("strong",value));grid.append(item)
  }
+ const stationary=node("div",undefined,"profile-stat");
+ stationary.style.gridColumn="1 / -1";
+ const {unchangedWins:w,unchangedLosses:l,unchangedUnknown:u}=result;
+ stationary.append(node("span","本月原地對局（推估）"),node("strong",result.observations?(w+l+u)+" 場　"+w+"－"+l:"—"));
+ if(result.observations)stationary.append(node("p","勝－負"+(u?"；勝負不明 "+u+" 場":"")+"　（已包含在累計場次內）","profile-rank-baseline"));
+ grid.append(stationary);
  box.append(grid);
  const note=state.status==="loading"?"尚在分析更早日期。":partial?"僅統計目前可載入的快照，非完整月份。":result.unresolved?"較早紀錄無法可靠配對，累計只包含已辨識的區間。":"從本月已保存的快照開始統計。";
  box.append(node("p",note,"profile-rank-baseline"));
@@ -96,7 +102,7 @@ async function startMonthStats(id){
   if(partial){days=[...new Set(source.snapshots.map(s=>A.taipeiDay(s.end)))].sort().reverse();loadDay=async day=>({...source,snapshots:source.snapshots.filter(s=>A.taipeiDay(s.end)===day)})}
   let done=0;
   const result=await A.monthlyActivity(anchor,p.rank,days,loadDay,month,stats=>{
-   const records=[...stats.values()];Object.assign(state,{today,month,partial,days,result:{records,total:records.reduce((sum,r)=>sum+r.count,0),observations:records.reduce((sum,r)=>sum+r.observations,0)}});
+   const records=[...stats.values()];Object.assign(state,{today,month,partial,days,result:A.summarizeActivity(records)});
    state.progress="已分析 "+(++done)+" / "+days.length+" 日…";if(active())renderMonthStats(id)
   },()=>!active());
   if(active()){Object.assign(state,{status:"done",result,today,month,partial,days});renderMonthStats(id)}

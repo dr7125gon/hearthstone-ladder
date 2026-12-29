@@ -132,7 +132,7 @@ async function testMonthly(){
  ]};
  const anchor={snapshot:later.snapshots.at(-1),names:later.names};
  const result=await A.monthlyActivity(anchor,1,["2026-12-29","2026-12-28"],async day=>day.endsWith("29")?later:earlier,"2026-12");
- assert.deepEqual(result.records,[{day:"2026-12-29",count:2,observations:2},{day:"2026-12-28",count:1,observations:2}]);
+ assert.deepEqual(result.records,[{day:"2026-12-29",count:2,observations:2,unchangedWins:0,unchangedLosses:0,unchangedUnknown:0},{day:"2026-12-28",count:1,observations:2,unchangedWins:0,unchangedLosses:0,unchangedUnknown:0}]);
  assert.equal(result.total,3);assert.equal(result.unresolved,false);
  const t=A.buildTracks(later),r=A.analyzeTracks(later,t,new Set([t.latest[0].id])).get(t.latest[0].id);
  assert.equal(A.recentCount(r,Date.parse("2026-12-28T16:30:00Z")),1);
@@ -145,3 +145,44 @@ async function testMonthly(){
  console.log("Monthly activity, independent dictionaries, midnight, gaps and recent window passed");
 }
 testMonthly().catch(e=>{console.error(e);process.exitCode=1});
+
+// Enumerate every minimum-movement explanation and check the directional
+// label for each rank-stationary forced mover (no arbitrary tie-breaking).
+function bruteStationary(before,after,id){
+ if(before.indexOf(id)!==after.indexOf(id))return undefined;
+ const pos=new Map(after.map((x,i)=>[x,i]));
+ let best=-1,solutions=[];
+ for(let mask=0;mask<(1<<before.length);mask++){
+  const subseq=before.filter((_,i)=>mask&(1<<i));
+  if(subseq.some((x,i)=>i&&pos.get(x)<=pos.get(subseq[i-1])))continue;
+  if(subseq.length>best){best=subseq.length;solutions=[]}
+  if(subseq.length===best)solutions.push(subseq);
+ }
+ if(solutions.some(s=>s.includes(id)))return undefined;
+ let win=false,loss=false;
+ for(const seq of solutions)for(const x of seq){
+  if(before.indexOf(x)<before.indexOf(id)&&pos.get(x)>pos.get(id))win=true;
+  if(before.indexOf(x)>before.indexOf(id)&&pos.get(x)<pos.get(id))loss=true;
+ }
+ return win&&!loss?"win":loss&&!win?"loss":"unknown";
+}
+for(const p of permutations(before)){
+ const r=A.compare(before,p,new Set(before),true);
+ for(const id of before)assert.equal(r.get(id).stationaryOutcome,bruteStationary(before,p,id));
+}
+assert.equal(A.compare([0,1,2],[0,1,2],new Set([0]),true).get(0).stationaryOutcome,undefined);
+async function testUnchanged(){
+ const names=before.map(String), first={start:"2026-12-29T00:00:00Z",end:"2026-12-29T00:01:00Z",ranks:before};
+ for(const [outcome,after] of [
+  ["win",[0,5,4,3,1,2]],["loss",[0,4,5,3,2,1]],["unknown",[0,4,5,3,1,2]],["none",before]
+ ]){
+  const current={start:"2026-12-29T00:05:00Z",end:"2026-12-29T00:06:00Z",ranks:after};
+  const result=await A.monthlyActivity({snapshot:current,names},4,["2026-12-29"],async()=>({names,snapshots:[first,current]}),"2026-12");
+  assert.equal(result.total,outcome==="none"?0:1);
+  assert.equal(result.unchangedWins,outcome==="win"?1:0);
+  assert.equal(result.unchangedLosses,outcome==="loss"?1:0);
+  assert.equal(result.unchangedUnknown,outcome==="unknown"?1:0);
+ }
+ console.log("Rank-stationary outcomes verified against all minimum explanations");
+}
+testUnchanged().catch(e=>{console.error(e);process.exitCode=1});

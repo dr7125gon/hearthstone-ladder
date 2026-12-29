@@ -3,11 +3,28 @@
 function uniqRanks(values){const cnt=new Map(), ranks=new Map();values.forEach((id,i)=>{cnt.set(id,(cnt.get(id)||0)+1);ranks.set(id,i+1)});for(const [id,c] of cnt)if(c!==1)ranks.delete(id);return ranks}
 function lower(a,x){let l=0,r=a.length;while(l<r){const m=(l+r)>>1;if(a[m]<x)l=m+1;else r=m}return l}
 function ending(seq){const tails=[],out=[];for(const x of seq){const i=lower(tails,x);tails[i]=x;out.push(i+1)}return [out,tails.length]}
-function compare(before,after,selected){
+function compare(before,after,selected,stationaryDirection=false){
  const a=uniqRanks(before),b=uniqRanks(after),ids=[],seq=[];
  for(const id of before)if(a.has(id)&&b.has(id)){ids.push(id);seq.push(b.get(id))}
  const [left,L]=ending(seq),[rev]=ending(seq.slice().reverse().map(x=>-x)),right=rev.reverse();
- const result=new Map();for(let i=0;i<ids.length;i++)if(selected.has(ids[i]))result.set(ids[i],{score:L-left[i]-right[i]+1,from:a.get(ids[i]),to:b.get(ids[i])});return result;
+ const result=new Map();for(let i=0;i<ids.length;i++)if(selected.has(ids[i])){
+  const c={score:L-left[i]-right[i]+1,from:a.get(ids[i]),to:b.get(ids[i])};
+  if(stationaryDirection&&c.score>0&&c.from===c.to){
+   // Any member of a longest increasing subsequence can be a stationary
+   // anchor in a minimum-movement explanation. Crossing such an anchor
+   // determines a possible direction; report only a unanimous direction.
+   let win=false,loss=false;
+   for(let k=0;k<ids.length;k++){
+    if(left[k]+right[k]-1!==L)continue;
+    if(k<i&&seq[k]>seq[i])win=true;
+    if(k>i&&seq[k]<seq[i])loss=true;
+    if(win&&loss)break;
+   }
+   c.stationaryOutcome=win&&!loss?"win":loss&&!win?"loss":"unknown";
+  }
+  result.set(ids[i],c);
+ }
+ return result;
 }
 function analyze(data,selected){
  const out=new Map([...selected].map(id=>[id,{count:0,last:null,observations:0,rankHistory:[]}]));
@@ -133,7 +150,7 @@ function taipeiDay(at){
 // ranking at each boundary, including across daily files with different
 // name dictionaries. Stop on unresolved identity rather than guessing.
 async function monthlyActivity(anchor,rank,days,loadDay,month,onProgress=()=>{},cancelled=()=>false){
- const stats=new Map(),get=day=>{if(!stats.has(day))stats.set(day,{day,count:0,observations:0});return stats.get(day)};
+ const stats=new Map(),get=day=>{if(!stats.has(day))stats.set(day,{day,count:0,observations:0,unchangedWins:0,unchangedLosses:0,unchangedUnknown:0});return stats.get(day)};
  let current=anchor.snapshot,currentNames=anchor.names,j=rank-1,unresolved=false;
  if(taipeiDay(current.end).startsWith(month))get(taipeiDay(current.end));
  for(const day of days){
@@ -152,8 +169,15 @@ async function monthlyActivity(anchor,rank,days,loadDay,month,onProgress=()=>{},
    if(i===undefined){unresolved=true;break}
    if(valid&&!matching.aliases.has(j)){
     const beforeIds=before.map((_,n)=>n),afterIds=after.map((_,n)=>matching.back.get(n)??(-n-1));
-    const c=compare(beforeIds,afterIds,new Set([i])).get(i);
-    if(c){const row=get(observedDay);row.observations++;if(c.score>0)row.count++}
+    const c=compare(beforeIds,afterIds,new Set([i]),true).get(i);
+    if(c){
+     const row=get(observedDay);row.observations++;
+     if(c.score>0){row.count++;
+      if(c.stationaryOutcome==="win")row.unchangedWins++;
+      else if(c.stationaryOutcome==="loss")row.unchangedLosses++;
+      else if(c.stationaryOutcome==="unknown")row.unchangedUnknown++;
+     }
+    }
    }
    current=previous;currentNames=daily.names;j=i;
    if(taipeiDay(current.end).startsWith(month))get(taipeiDay(current.end));
@@ -163,8 +187,12 @@ async function monthlyActivity(anchor,rank,days,loadDay,month,onProgress=()=>{},
   if(unresolved||!taipeiDay(current.end).startsWith(month))break;
  }
  const records=[...stats.values()].sort((a,b)=>b.day.localeCompare(a.day));
- return {records,total:records.reduce((sum,r)=>sum+r.count,0),observations:records.reduce((sum,r)=>sum+r.observations,0),unresolved};
+ return {...summarizeActivity(records),unresolved};
 }
-const api={recentCount,taipeiDay,monthlyActivity,rankChangeHistory,uniqRanks,compare,analyze,status,nearby,link,buildTracks,analyzeTracks,resolveWatch,rankChanges};
+function summarizeActivity(records){
+ return {records,total:records.reduce((sum,r)=>sum+r.count,0),observations:records.reduce((sum,r)=>sum+r.observations,0),
+  unchangedWins:records.reduce((sum,r)=>sum+r.unchangedWins,0),unchangedLosses:records.reduce((sum,r)=>sum+r.unchangedLosses,0),unchangedUnknown:records.reduce((sum,r)=>sum+r.unchangedUnknown,0)};
+}
+const api={summarizeActivity,recentCount,taipeiDay,monthlyActivity,rankChangeHistory,uniqRanks,compare,analyze,status,nearby,link,buildTracks,analyzeTracks,resolveWatch,rankChanges};
 if(typeof module!=="undefined"&&module.exports)module.exports=api;else root.LadderAnalysis=api;
 })(typeof window!=="undefined"?window:globalThis);
