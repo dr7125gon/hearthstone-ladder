@@ -26,7 +26,8 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 BASE = "https://hearthstone.blizzard.com/en-us/api/community/leaderboardsData"
-REGION, MODE, PAGE_SIZE, MAX_RANK = "AP", "standard", 25, 10000
+REGION, MODE, PAGE_SIZE, MAX_RANK = "AP", "standard", 25, 2000
+CHECKPOINT_PAGES = 25
 TZ = ZoneInfo("Asia/Taipei")
 MAX_RESPONSE = 4_000_000
 
@@ -152,6 +153,8 @@ class Snapshot:
 
 
 def collect(client, limit: int, workers: int = 2) -> Snapshot:
+    if not 1 <= limit <= MAX_RANK:
+        raise CaptureError(f"Capture limit must be between 1 and {MAX_RANK}")
     started = utc_now()
     first = client.get(1, None, limit)
     if first.total == 0:
@@ -175,7 +178,7 @@ def collect(client, limit: int, workers: int = 2) -> Snapshot:
     with cf.ThreadPoolExecutor(max_workers=workers) as pool:
         pending = {}
         next_page = 2
-        for batch_end in range(100, n_pages + 100, 100):
+        for batch_end in range(CHECKPOINT_PAGES, n_pages + CHECKPOINT_PAGES, CHECKPOINT_PAGES):
             batch_end = min(batch_end, n_pages)
             def fill():
                 nonlocal next_page
@@ -239,11 +242,17 @@ def save_snapshot(path: Path, snap: Snapshot):
         db.executescript(SCHEMA)
         with db:
             for key, value in {"schema_version": "1", "region": REGION, "mode": MODE,
-                               "season": str(snap.season), "day_taipei": snap.day,
-                               "rank_limit": str(snap.limit)}.items():
+                               "season": str(snap.season), "day_taipei": snap.day}.items():
                 db.execute("INSERT OR IGNORE INTO metadata VALUES (?,?)", (key, value))
                 if db.execute("SELECT value FROM metadata WHERE key=?", (key,)).fetchone()[0] != value:
                     raise CaptureError(f"Database metadata mismatch: {key}")
+            # Daily archives can contain snapshots from before and after a
+            # scope change. Keep the largest stored limit as legacy metadata;
+            # each snapshot has its own exact rank_limit and rank_count.
+            db.execute("INSERT OR IGNORE INTO metadata VALUES ('rank_limit',?)", (str(snap.limit),))
+            old_limit = int(db.execute("SELECT value FROM metadata WHERE key='rank_limit'").fetchone()[0])
+            if snap.limit > old_limit:
+                db.execute("UPDATE metadata SET value=? WHERE key='rank_limit'", (str(snap.limit),))
             db.executemany("INSERT OR IGNORE INTO names(display_name) VALUES (?)",
                            ((n,) for n in dict.fromkeys(snap.names)))
             ids = {name: i for i, name in db.execute("SELECT id,display_name FROM names")}
@@ -309,9 +318,9 @@ def main():
         print(json.dumps(read_rows(args.database, args.started)[:args.limit], ensure_ascii=False))
         return
     if not 1 <= args.limit <= MAX_RANK or not 0 < args.rps <= 2 or not 1 <= args.workers <= 2 or not 0 < args.budget <= 300:
-        p.error("limit 1–10000, rps (0,2], workers 1–2, budget (0,300]")
+        p.error(f"limit 1–{MAX_RANK}, rps (0,2], workers 1–2, budget (0,300]")
     if args.github and args.limit != MAX_RANK:
-        p.error("GitHub production requires full 10000 limit; test locally")
+        p.error(f"GitHub production requires full {MAX_RANK} limit; test locally")
     if args.prune and not args.github:
         p.error("--prune is available with --github only")
     for attempt in range(args.drift_retries + 1):

@@ -10,7 +10,7 @@ on:
           - '100'
           - '500'
           - '1000'
-          - '10000'
+          - '2000'
         default: '100'
 permissions:
   contents: read

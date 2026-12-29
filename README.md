@@ -1,12 +1,12 @@
 # 爐石亞服標準排行榜追蹤器 v0.2（純 GitHub）
 
-只使用暴雪官方 JSON，不連線 HSGuru。追蹤亞服標準當季前 10,000 名，目標每五分鐘一份快照。
+只使用暴雪官方 JSON，不連線 HSGuru。追蹤亞服標準當季前 2,000 名，目標每五分鐘一份快照。
 保存當前與上一完整賽季；不嘗試還原未取得的歷史快照，不抓第 10,001 名以後的玩家。
 
 ## 實際驗證
 2026-12-28 賽季 158，官方第一頁回應 HTTP 200、25 筆、460 頁、總人數 11,485。
 前 100 名實際擷取 6 次請求、17.4 秒；前 500 名 22 次請求、39.4 秒。
-完整 10,000 名（400 頁 + 2 次邊界複查）只完成模擬測試。
+目前正式範圍 2,000 名（80 頁＋5 次邊界複查）；既有 10,000 名快照保留，網頁匯出只使用前 2,000 名。
 以 500 名實測速率外推約 12 分鐘，但 GitHub runner 的網路延遲可能不同。
 正式擷取必須先測試；未完成全榜時不會保存部分資料。
 examples/ 有真實前 500 名 SQLite 測試檔和效能結果；不會混入正式資料。
@@ -21,7 +21,7 @@ python collector.py show examples/sample_ap_standard_s158_top500.sqlite
 
 ## 建立及啟用 GitHub Repository
 1. 在 GitHub 新建獨立 Repository（公開資料及程式可接受時可以選 Public；公開標準 runner 可免計算費。若選 Private，請檢查 Actions 額度）。上傳本專案全部程式檔，包含 .github/workflows/。
-2. Actions → Benchmark official leaderboard → Run workflow。先測 100、500、1000 名，評估時間及來源限制，再測 10000 名。此測試不需要設定秘密，成功才保存一天的測試 artifact。
+2. Actions → Benchmark official leaderboard → Run workflow。先測 100、500、1000 名，評估時間及來源限制，再測 2000 名。此測試不需要設定秘密，成功才保存一天的測試 artifact。
 3. 正式擷取要先確認符合 Blizzard 及 GitHub 使用條款，並確認全榜能在目標時間內穩定抓取。如果遇到 403/429 或資料不一致就停止該輪；頻繁遭拒時停止排程、降低頻率或與資料來源確認許可。
 4. Actions → Capture AP Standard ladder → Run workflow。成功後會自動建立賽季 GitHub Release，並上傳完整、已通過校驗的當日 SQLite。
 5. 本專案首次完整快照已驗證，正式排程預設啟用。於 Settings → Secrets and variables → Actions → Variables 設定 `LADDER_CAPTURE_ENABLED=false` 可暫停。排程為每小時 02、07、12…57 分（GitHub 可能延遲、跳過，非精準時鐘）。如果需停用排程，請將此 variable 設為 false；移除 variable 會恢復預設啟用。
@@ -53,7 +53,7 @@ LIS、活動推估、勝敗推估、特記戰力、個人分析與 GitHub Pages 
 本版本的 GitHub API 互動經本機模擬測試，尚未部署到真正 Repository；完整現場測試需建立空 repo。
 
 ## 按需分析網站（初版）
-docs/ 已有原始快照閱覽介面，預設前 100 名，可調整到 10,000 名。
+docs/ 已有原始快照閱覽介面，預設前 100 名，可調整到 2,000 名。
 搜尋使用全部抓取名單；星號按排名位置選擇玩家，並將名稱、排名及賽季作為本機特記戰力的重定位線索。分析範圍為前 N 名加上已定位的特記玩家。
 使用完整共同排名作 LIS 上下文，但只對所選玩家建立近期活動結果。變動證據分數不顯示為機率，未偵測不代表離線。
 近期「活躍中」及「疑似活躍」是 10/30 分鐘的暫定規則，長缺口和過舊資料不補猜；

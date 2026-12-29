@@ -7,6 +7,7 @@ import shutil
 import tempfile
 from github_store import GitHubStore, MARKER, TAG, ASSET
 from export_web import export
+from collector import MAX_RANK
 
 
 def main():
@@ -37,7 +38,7 @@ def main():
                 raise RuntimeError("Expected daily archive missing")
             if day in days[-2:]:
                 paths.append(path)
-            revision = hashlib.sha256(path.read_bytes()).hexdigest()[:16]
+            revision = hashlib.sha256(f"rank-limit:{MAX_RANK}:".encode()+path.read_bytes()).hexdigest()[:16]
             filename = f"{day}-{revision}.json.gz"
             export([path], history/filename, limit=None, sample=False)
             manifest.append({"day": day, "file": filename})

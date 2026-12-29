@@ -58,11 +58,13 @@ class Tests(unittest.TestCase):
         self.assertEqual(s.requests, 4)
         self.assertEqual(s.total, 51)
 
-    def test_full_10000_handles_400_pages(self):
-        s = collect(FakeClient(total=11485), 10000)
-        self.assertEqual(len(s.names), 10000)
-        self.assertEqual(s.names[-1], "P10000")
-        self.assertEqual(s.requests, 405)
+    def test_full_2000_handles_80_pages(self):
+        c = FakeClient(total=11485)
+        s = collect(c, 2000)
+        self.assertEqual(max(c.counts), 80)
+        self.assertEqual(len(s.names), 2000)
+        self.assertEqual(s.names[-1], "P2000")
+        self.assertEqual(s.requests, 85)
 
     def test_mixed_update_rejected(self):
         with self.assertRaises(SnapshotDrift):
@@ -71,8 +73,8 @@ class Tests(unittest.TestCase):
     def test_early_drift_stops_before_full_scan(self):
         c = FakeClient(change=True, total=11485)
         with self.assertRaises(SnapshotDrift):
-            collect(c, 10000)
-        self.assertEqual(c.requests, 101)
+            collect(c, 2000)
+        self.assertEqual(c.requests, 26)
 
     def test_retry_uses_fresh_client_and_only_saves_success(self):
         from unittest.mock import patch

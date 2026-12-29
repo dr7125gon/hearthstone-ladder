@@ -7,6 +7,7 @@ import struct
 import hashlib
 import zlib
 import gzip
+from collector import MAX_RANK
 
 def export(paths, output, limit=24, sample=False):
     entries = []
@@ -18,7 +19,7 @@ def export(paths, output, limit=24, sample=False):
                 raw = zlib.decompress(payload)
                 if hashlib.sha256(raw).hexdigest()!=digest:
                     raise ValueError("rank vector integrity failure")
-                entries.append((started,finished,season,total,rank_limit,[names[i] for i in struct.unpack(f"<{count}I",raw)]))
+                entries.append((started,finished,season,total,min(rank_limit,MAX_RANK),[names[i] for i in struct.unpack(f"<{count}I",raw)[:MAX_RANK]]))
     entries.sort(key=lambda row:row[0])
     if not entries:
         raise ValueError("No snapshots")

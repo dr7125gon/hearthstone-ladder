@@ -22,7 +22,7 @@ jobs:
     # Initial full capture verified; explicitly set LADDER_CAPTURE_ENABLED=false to pause.
     if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.automatic) || vars.LADDER_CAPTURE_ENABLED != 'false'
     runs-on: ubuntu-latest
-    timeout-minutes: 11
+    timeout-minutes: 7
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -38,4 +38,4 @@ jobs:
         run: python schedule_guard.py
       - name: Collect valid snapshot and retain current/previous seasons
         if: steps.guard.outcome == 'skipped' || steps.guard.outputs.collect == 'true'
-        run: python collector.py collect --github --prune --skip-drift --drift-retries 1
+        run: python collector.py collect --github --prune --skip-drift --drift-retries 1 --budget 120
