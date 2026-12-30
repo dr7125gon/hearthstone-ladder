@@ -1,3 +1,2 @@
-// Set to the deployed deck-marks Worker's HTTPS origin after its D1 binding is ready.
-// Blank is intentional: the leaderboard still works and never saves marks locally.
-window.LADDER_DECK_API = "";
+// Shared deck mark API (separate Cloudflare Worker and D1 database).
+window.LADDER_DECK_API = "https://hearthstone-deck-marks.dr7125gon444.workers.dev";
