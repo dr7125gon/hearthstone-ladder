@@ -11,10 +11,11 @@ class El {
 const elements=new Map(),get=id=>{if(!elements.has(id))elements.set(id,new El());return elements.get(id)};
 const doc={hidden:false,getElementById:get,createElement:()=>new El(),querySelectorAll:()=>[],addEventListener(){}};
 const names=Array.from({length:150},(_,i)=>"P"+i),ranks=names.map((_,i)=>i),base=Date.parse("2026-12-30T10:00:00Z");
+ranks[149]=0; // Same display name at #1 and #150, on different pages.
 const snapshot=i=>({start:new Date(base+i*300000-45000).toISOString(),end:new Date(base+i*300000).toISOString(),ranks,total:150,limit:2000});
 const fixture=i=>({format:1,region:"AP",mode:"standard",season:158,sample:false,names,snapshots:Array.from({length:i+1},(_,j)=>snapshot(j))});
 let current=fixture(0),metaCurrent=current,requests=[],timers=new Map(),seq=0;
-const environment=vm.createContext({console,document:doc,localStorage:{getItem:()=>null,setItem(){}},window:{LadderAnalysis:require("../docs/analysis"),LadderRefresh:require("../docs/refresh")},fetch:async url=>{
+const environment=vm.createContext({console,document:doc,localStorage:{getItem:()=>null,setItem(){}},window:{LadderAnalysis:require("../docs/analysis"),LadderRefresh:require("../docs/refresh"),LadderDecks:{setSeason(){},cell(name,disabled){const e=new El();e.dataset.player=name;e.dataset.disabled=String(disabled);return e}}},fetch:async url=>{
  requests.push(url);const s=metaCurrent.snapshots.at(-1);
  return Response.json(url.includes("latest-meta")?{format:1,season:metaCurrent.season,start:s.start,end:s.end}:current);
 },Date,Intl,Response,AbortController,encodeURIComponent,setTimeout:(fn,delay)=>{timers.set(++seq,{fn,delay});return seq},clearTimeout:i=>timers.delete(i),setInterval:()=>0});
@@ -22,7 +23,15 @@ vm.runInContext(fs.readFileSync(require("node:path").join(__dirname,"../docs/app
 const run=code=>vm.runInContext(code,environment);
 (async()=>{
  await new Promise(r=>setImmediate(r));assert.equal(run("data.snapshots.length"),1);
+ assert.equal(get("rows").children[0].children[5].dataset.player,"P0");
+ assert.equal(get("rows").children[0].children[5].dataset.disabled,"false");
  run("page=2;render()");assert.equal(run("page"),2);
+ assert.equal(get("rows").children.at(-1).children[5].dataset.player,"P0");
+ assert.equal(get("rows").children.at(-1).children[5].dataset.disabled,"true");
+ get("search").value="P0";run("page=1;render()");
+ assert.equal(get("rows").children.length,2);
+ assert.deepEqual(get("rows").children.map(r=>r.children[5].dataset.disabled),["false","true"]);
+ get("search").value="";run("page=2;render()");
  await run("checkRefresh()");assert.equal(requests.filter(x=>x.includes("latest.json")).length,1);
  current=fixture(1);metaCurrent=current;await run("checkRefresh()");
  assert.equal(run("data.snapshots.length"),2);assert.equal(run("page"),2);
@@ -35,5 +44,5 @@ const run=code=>vm.runInContext(code,environment);
  assert.equal(run("data.snapshots.length"),3);
  const before=requests.length;doc.hidden=true;await run("checkRefresh()");assert.equal(requests.length,before);
  doc.hidden=false;run("autoOnline=false");await run("checkRefresh()");assert.equal(requests.length,before);
- console.log("Smart refresh UI: unchanged metadata, page retention, modal deferral, stale deployment, background and local import pause passed");
+ console.log("Highest rank duplicate marks across pages and filters; smart refresh UI: unchanged metadata, page retention, modal deferral, stale deployment, background and local import pause passed");
 })().catch(e=>{console.error(e);process.exitCode=1});

@@ -37,7 +37,7 @@ function refreshCells(){for(const cell of document.querySelectorAll("[data-deck-
 function fill(cell,player,ambiguous){
  cell.replaceChildren();
  if(season===null)return;
- if(ambiguous){cell.append(el("span","同名暫停標記","deck-muted"));return}
+ if(ambiguous)return;
  for(const row of marks.get(player)||[]){cell.append(badge(row))}
  const b=el("button",(marks.get(player)||[]).length?"＋":"＋ 標記","deck-add");b.type="button";b.title="管理 "+player+" 的職業標記";b.setAttribute("aria-label",b.title);b.disabled=!enabled;b.onclick=()=>open(player);
  cell.append(b);if(failed)cell.append(el("span","未同步","deck-muted"));
