@@ -10,7 +10,7 @@ function node(tag,text,cls){const n=document.createElement(tag);if(text!==undefi
 function time(t){return new Intl.DateTimeFormat("zh-TW",{timeZone:"Asia/Taipei",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hour12:false}).format(new Date(t))}
 function snapshotTime(t){return new Intl.DateTimeFormat("zh-TW",{timeZone:"Asia/Taipei",hour:"2-digit",minute:"2-digit",second:"2-digit",hour12:false}).format(new Date(t))}
 function validate(d){if(d.format!==1||d.region!=="AP"||d.mode!=="standard"||!Array.isArray(d.names)||!Array.isArray(d.snapshots)||!d.snapshots.length||d.names.some(x=>typeof x!=="string"))throw Error("不支援的快照格式");for(const s of d.snapshots){if(!Array.isArray(s.ranks)||s.ranks.length>10000||!Number.isFinite(Date.parse(s.start))||!Number.isFinite(Date.parse(s.end))||s.ranks.some(x=>!Number.isInteger(x)||x<0||x>=d.names.length))throw Error("快照內容無效");s.ranks=s.ranks.slice(0,2000);if(Number.isFinite(s.limit))s.limit=Math.min(s.limit,2000)}return d}
-function install(d,imported=false,preserveView=false){data=validate(d);historyRequest++;historyState=null;if($("snapshot-dialog").open)$("snapshot-dialog").close();$("snapshot-open").disabled=false;archiveEnabled=!imported&&!d.sample;profileStats=new Map();opponentCache=new Map();archiveGeneration++;names=d.names;tracks=A.buildTracks(d);byId=new Map(tracks.display.map(p=>[p.id,p]));rankDelta=A.rankChanges(d,tracks,rankMinutes);if(!preserveView)page=1;profileId=null;if($("profile").open)$("profile").close();calculate(!imported&&!d.sample)}
+function install(d,imported=false,preserveView=false){data=validate(d);historyRequest++;historyState=null;if($("snapshot-dialog").open)$("snapshot-dialog").close();$("snapshot-open").disabled=false;archiveEnabled=!imported&&!d.sample;profileStats=new Map();opponentCache=new Map();archiveGeneration++;names=d.names;window.LadderDecks?.setSeason(archiveEnabled?d.season:null);tracks=A.buildTracks(d);byId=new Map(tracks.display.map(p=>[p.id,p]));rankDelta=A.rankChanges(d,tracks,rankMinutes);if(!preserveView)page=1;profileId=null;if($("profile").open)$("profile").close();calculate(!imported&&!d.sample)}
 function resolve(refresh=false){watched=new Map();watch.forEach((w,i)=>{const p=A.resolveWatch(w,{...tracks,latest:tracks.display},names,data.season);if(!p||watched.has(p.id))return;watched.set(p.id,i);if(refresh&&!p.stale){w.name=names[p.name];w.rank=p.rank;w.season=data.season}});if(refresh)persist()}
 function setNotice(message){$("notice").textContent=message;$("notice").hidden=!message}
 function staleNotice(){if(!data||data.sample)return "";const age=Math.floor((Date.now()-Date.parse(data.snapshots.at(-1).end))/60000);return age>=20?"資料延遲 "+age+" 分鐘":""}
@@ -51,10 +51,11 @@ function render(){
  $("rank-change-heading").textContent="近 "+rankMinutes+" 分鐘";const base=rankDelta.baseline;
  $("rank-baseline").textContent=base?"":"缺少比較快照";
  $("watch-only").setAttribute("aria-pressed",String(onlyWatch));$("active-only").setAttribute("aria-pressed",String(activityFilter==="active"));$("active-inclusive").setAttribute("aria-pressed",String(activityFilter==="inclusive"));const q=$("search").value.trim().toLowerCase();
+ const nameCounts=new Map();for(const p of tracks.display){const n=names[p.name];nameCounts.set(n,(nameCounts.get(n)||0)+1)}
  const rows=filteredRows();activeFilterSignature=activityFilter!=="all"?rows.map(p=>p.id).join(","):"";
  const numPages=Math.max(1,Math.ceil(rows.length/PAGE));page=Math.min(page,numPages);$("rows").replaceChildren();
- for(const {id,rank,name:label,stale,snapshotIndex} of rows.slice((page-1)*PAGE,page*PAGE)){const tr=node("tr"),name=node("button",names[label],"name");name.setAttribute("aria-haspopup","dialog");name.onclick=()=>showProfile(id);const td=node("td");td.append(name);if(stale)td.append(node("div","舊資料 "+time(data.snapshots[snapshotIndex].end),"opponent-extra"));const st=stale?"資料缺失":selected.has(id)?getStatus(id):"",stTd=node("td");stTd.append(markStatus(node("span",st,"status "+(st==="活躍中"?"active":st==="疑似活躍"?"possible":"")),id));const v=analysis.get(id),evidence=markRecent(node("td",stale?"—":recentLabel(v)),id),starTd=node("td");starTd.append(star(id));const delta=node("td",deltaLabel(id),deltaClass(id));if(!rankDelta.changes.has(id))delta.title="無法確認此時間區間的排名";tr.append(node("td","#"+rank),td,delta,stTd,evidence,starTd);$("rows").append(tr)}
- if(!rows.length){const tr=node("tr"),td=node("td",activityFilter!=="all"?"目前沒有符合條件的活躍玩家":"沒有符合條件的玩家");td.colSpan=6;tr.append(td);$("rows").append(tr)}
+ for(const {id,rank,name:label,stale,snapshotIndex} of rows.slice((page-1)*PAGE,page*PAGE)){const tr=node("tr"),name=node("button",names[label],"name");name.setAttribute("aria-haspopup","dialog");name.onclick=()=>showProfile(id);const td=node("td");td.append(name);if(stale)td.append(node("div","舊資料 "+time(data.snapshots[snapshotIndex].end),"opponent-extra"));const st=stale?"資料缺失":selected.has(id)?getStatus(id):"",stTd=node("td");stTd.append(markStatus(node("span",st,"status "+(st==="活躍中"?"active":st==="疑似活躍"?"possible":"")),id));const v=analysis.get(id),evidence=markRecent(node("td",stale?"—":recentLabel(v)),id),starTd=node("td");starTd.append(star(id));const delta=node("td",deltaLabel(id),deltaClass(id));if(!rankDelta.changes.has(id))delta.title="無法確認此時間區間的排名";tr.append(node("td","#"+rank),td,delta,stTd,evidence,window.LadderDecks?.cell(names[label],nameCounts.get(names[label])>1||!archiveEnabled)||node("td"),starTd);$("rows").append(tr)}
+ if(!rows.length){const tr=node("tr"),td=node("td",activityFilter!=="all"?"目前沒有符合條件的活躍玩家":"沒有符合條件的玩家");td.colSpan=7;tr.append(td);$("rows").append(tr)}
  $("page").textContent=page+" / "+numPages;$("page-top").textContent="/ "+numPages;$("page-jump").value=page;$("page-jump").max=numPages;
  for(const key of ["prev","prev-top"])$(key).disabled=page<=1;
  for(const key of ["next","next-top"])$(key).disabled=page>=numPages;
@@ -232,7 +233,7 @@ $("profile-close").onclick=()=>$("profile").close();
 $("profile").addEventListener("close",()=>{if(profileStats.get(profileId)?.status==="loading")profileStats.delete(profileId);profileId=null;profileRecord=null});
 $("profile").addEventListener("click",event=>{if(event.target===$("profile"))$("profile").close()});
 function displayedOrPending(){return pendingData||data}
-function modalOpen(){return $("profile").open||$("snapshot-dialog").open}
+function modalOpen(){return $("profile").open||$("snapshot-dialog").open||$("deck-dialog").open}
 function clearRefreshTimer(){if(refreshTimer!==null){clearTimeout(refreshTimer);refreshTimer=null}}
 function autoAllowed(){return autoOnline&&!document.hidden&&(!data||archiveEnabled)}
 function scheduleRefresh(){
@@ -301,6 +302,7 @@ async function load(){
 }
 $("profile").addEventListener("close",applyPending);
 $("snapshot-dialog").addEventListener("close",applyPending);
+$("deck-dialog").addEventListener("close",applyPending);
 document.addEventListener("visibilitychange",()=>{
  if(document.hidden)clearRefreshTimer();
  else if(autoAllowed())checkRefresh();

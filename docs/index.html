@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="zh-Hant">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>亞服天梯觀測站</title><link rel="stylesheet" href="style.css?v=smart-refresh-v1"></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>亞服天梯觀測站</title><link rel="stylesheet" href="style.css?v=deck-marks-v1"></head>
 <body>
 <main>
   <header><div><h1>亞服天梯觀測站</h1><p id="source">載入排行快照中…</p></div><button id="reload">重新載入</button></header>
@@ -31,7 +31,7 @@
         <button id="prev-top">上一頁</button><label class="page-jump">頁碼<input id="page-jump" type="number" min="1" value="1" step="1" aria-label="跳至頁碼"></label><span id="page-top"></span><button id="next-top">下一頁</button>
       </nav>
     </div>
-    <div class="scroll"><table><thead><tr><th>排名</th><th>玩家</th><th id="rank-change-heading">近 15 分鐘</th><th>活動狀態</th><th title="推估場次">近 60 分鐘活動</th><th>特記戰力</th></tr></thead><tbody id="rows"></tbody></table></div>
+    <div class="scroll"><table><thead><tr><th>排名</th><th>玩家</th><th id="rank-change-heading">近 15 分鐘</th><th>活動狀態</th><th title="推估場次">近 60 分鐘活動</th><th>職業標記</th><th>特記戰力</th></tr></thead><tbody id="rows"></tbody></table></div>
     <nav class="pagination" aria-label="排行榜底部分頁"><button id="prev">上一頁</button><span id="page"></span><button id="next">下一頁</button></nav>
   </section>
   <footer>資料來源：暴雪官方排行榜。場次、勝負及對手均為推估。</footer>
@@ -54,5 +54,22 @@
     </div>
   </div>
 </dialog>
-<script src="analysis.js?v=smart-refresh-v1"></script><script src="refresh.js?v=smart-refresh-v1"></script><script src="app.js?v=smart-refresh-v1"></script>
+<dialog id="deck-dialog" class="profile-dialog" aria-labelledby="deck-title">
+  <div class="profile-shell">
+    <div class="profile-header"><h2 id="deck-title">職業標記</h2><button id="deck-close" class="profile-close" type="button" aria-label="關閉職業標記">×</button></div>
+    <div class="profile-body">
+      <form id="deck-form" class="deck-form">
+        <label>職業<select id="deck-class" required><option value="">選擇職業</option></select></label>
+        <label>套牌備註<input id="deck-note" maxlength="24" placeholder="例如：吉、法（可留空）"></label>
+        <button id="deck-submit" type="submit" class="primary">標記</button>
+      </form>
+      <p id="deck-status" role="status"></p>
+      <h3>目前標記</h3><div id="deck-active" class="deck-active"></div>
+      <h3>標記紀錄</h3><div id="deck-history" class="deck-history"></div>
+      <button id="deck-more" type="button" class="deck-small" hidden>載入更多</button>
+    </div>
+  </div>
+</dialog>
+<script src="deck-config.js?v=deck-marks-v1"></script><script src="deck-marks.js?v=deck-marks-v1"></script>
+<script src="analysis.js?v=smart-refresh-v1"></script><script src="refresh.js?v=smart-refresh-v1"></script><script src="app.js?v=deck-marks-v1"></script>
 </body></html>
