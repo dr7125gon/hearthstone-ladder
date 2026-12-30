@@ -89,3 +89,18 @@ select{font:inherit;color:inherit;background:#101725;border:1px solid var(--line
 .deck-history{max-height:260px;overflow-y:auto}
 #deck-more{margin-top:10px}
 @media(max-width:520px){.deck-form{grid-template-columns:1fr 1fr}.deck-form button{grid-column:1/-1}.deck-event time{margin-left:0}}
+
+/* Crop the existing official portrait to its 60x60 class emblem, no redrawn artwork. */
+.deck-emblem{position:relative;display:inline-block;flex:0 0 auto;width:32px;height:32px;border-radius:50%;overflow:hidden;vertical-align:middle;background:#101725}
+.deck-emblem img{position:absolute;display:block;width:128px;height:105.6px;max-width:none;left:-7.47px;top:-67.73px}
+.deck-emblem.fallback{width:auto;max-width:96px;height:auto;border-radius:5px;padding:3px 5px}
+.deck-emblem-text{font-size:12px;color:var(--text)}
+.deck-label{color:var(--text)}
+.deck-chip{border-left:1px solid var(--line);padding:3px 7px;gap:5px}
+.deck-form{grid-template-columns:1fr auto}
+.deck-class-picker{grid-column:1/-1;border:0;margin:0 0 5px;padding:0;min-width:0}
+.deck-class-picker legend{font-size:12px;color:var(--muted);margin-bottom:6px}
+#deck-class-options{display:flex;flex-wrap:wrap;gap:6px}
+.deck-class-button{display:grid;place-items:center;min-width:44px;height:44px;padding:5px;border-radius:8px}
+.deck-class-button[aria-pressed=true]{border-color:var(--accent);background:#263b3c;box-shadow:0 0 0 1px var(--accent)}
+@media(max-width:520px){.deck-form{grid-template-columns:1fr auto}.deck-form button{grid-column:auto}}

@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="zh-Hant">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>亞服天梯觀測站</title><link rel="stylesheet" href="style.css?v=deck-marks-v1"></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>亞服天梯觀測站</title><link rel="stylesheet" href="style.css?v=deck-emblems-v2"></head>
 <body>
 <main>
   <header><div><h1>亞服天梯觀測站</h1><p id="source">載入排行快照中…</p></div><button id="reload">重新載入</button></header>
@@ -59,9 +59,9 @@
     <div class="profile-header"><h2 id="deck-title">職業標記</h2><button id="deck-close" class="profile-close" type="button" aria-label="關閉職業標記">×</button></div>
     <div class="profile-body">
       <form id="deck-form" class="deck-form">
-        <label>職業<select id="deck-class" required><option value="">選擇職業</option></select></label>
+        <fieldset class="deck-class-picker"><legend>職業</legend><div id="deck-class-options" role="group" aria-label="選擇職業"></div><input id="deck-class" type="hidden"></fieldset>
         <label>套牌備註<input id="deck-note" maxlength="24" placeholder="例如：吉、法（可留空）"></label>
-        <button id="deck-submit" type="submit" class="primary">標記</button>
+        <button id="deck-submit" type="submit" class="primary" disabled>標記</button>
       </form>
       <p id="deck-status" role="status"></p>
       <h3>目前標記</h3><div id="deck-active" class="deck-active"></div>
@@ -70,6 +70,6 @@
     </div>
   </div>
 </dialog>
-<script src="deck-config.js?v=deck-marks-v1"></script><script src="deck-marks.js?v=deck-marks-v1"></script>
+<script src="deck-config.js?v=deck-marks-v1"></script><script src="deck-marks.js?v=deck-emblems-v2"></script>
 <script src="analysis.js?v=smart-refresh-v1"></script><script src="refresh.js?v=smart-refresh-v1"></script><script src="app.js?v=deck-marks-v1"></script>
 </body></html>
