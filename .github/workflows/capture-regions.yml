@@ -1,0 +1,34 @@
+name: Capture EU and US Standard ladder
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/capture-regions.yml']
+  schedule:
+    - cron: '1,6,11,16,21,26,31,36,41,46,51,56 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  capture:
+    if: vars.LADDER_EXTRA_REGIONS_ENABLED != 'false'
+    strategy:
+      fail-fast: false
+      matrix:
+        region: [EU, US]
+    concurrency:
+      group: standard-ladder-capture-${{ matrix.region }}
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Test
+        run: python -m unittest discover -s tests -v
+      - name: Collect regional snapshot
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LADDER_REGION: ${{ matrix.region }}
+        run: python collector.py collect --github --prune --skip-drift --drift-retries 1 --rescue-prefix --budget 100
