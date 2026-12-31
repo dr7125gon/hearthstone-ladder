@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Blizzard AP Standard leaderboard snapshot collector (stdlib + optional GitHub Releases persistence)."""
+"""Blizzard regional Standard leaderboard snapshot collector (stdlib + optional GitHub Releases persistence)."""
 from __future__ import annotations
 
 import argparse
@@ -26,7 +26,10 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 BASE = "https://hearthstone.blizzard.com/en-us/api/community/leaderboardsData"
-REGION, MODE, PAGE_SIZE, MAX_RANK = "AP", "standard", 25, 2000
+REGION = os.environ.get("LADDER_REGION", "AP").upper()
+if REGION not in {"AP", "EU", "US"}:
+    raise ValueError("LADDER_REGION must be AP, EU or US")
+MODE, PAGE_SIZE, MAX_RANK = "standard", 25, 2000
 CHECKPOINT_PAGES = 25
 TZ = ZoneInfo("Asia/Taipei")
 MAX_RESPONSE = 4_000_000
@@ -114,7 +117,7 @@ class Client:
                 query["seasonId"] = season
             req = urllib.request.Request(BASE + "?" + urllib.parse.urlencode(query), headers={
                 "Accept": "application/json", "Accept-Encoding": "gzip",
-                "User-Agent": "AP-Standard-Ladder-Archive/0.1 (read-only leaderboard collector)",
+                "User-Agent": f"{REGION}-Standard-Ladder-Archive/0.1 (read-only leaderboard collector)",
             })
             try:
                 with self.lock:
@@ -442,7 +445,7 @@ def main():
     if output := os.environ.get("GITHUB_OUTPUT"):
         with open(output, "a", encoding="utf-8") as out:
             out.write(f"captured=true\ncapture_path={path}\ncapture_started={snap.started}\n")
-    print(json.dumps({"season": snap.season, "retained_seasons": list(snap.seasons[:2]),
+    print(json.dumps({"region": REGION, "season": snap.season, "retained_seasons": list(snap.seasons[:2]),
                       "source_total": snap.total, "tracked": len(snap.names),
                       "started_utc": snap.started, "finished_utc": snap.finished,
                       "requests": snap.requests, "path": str(path),
