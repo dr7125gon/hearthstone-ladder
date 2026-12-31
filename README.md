@@ -87,3 +87,5 @@ GitHub runner 首次 100 名 benchmark 已成功：2026-12-28 18:08 台北時間
 
 ### 歐美服原始快照（不提供分析介面）
 EU、US 標準排行榜分別以每五分鐘、前 2,000 名為目標，使用獨立的 Actions 工作及 Release（`ladder-data-eu-s<賽季>`、`ladder-data-us-s<賽季>`）。維持原有 AP Release、Pages、通知與股市來源不變。新區域同樣採完整擷取、重試及標記部分救援、驗證上傳後再替換舊日檔，並各自保留當前與上一賽季。GitHub 排程可能延遲，403/429 時停止該輪。設定 Actions variable `LADDER_EXTRA_REGIONS_ENABLED=false` 可暫停兩服，不影響亞服。
+
+歐美服若官方排名列有空白或 null 的玩家名稱，保留名次並將名稱存為空字串（未知身份，非玩家 ID）；日後分析必須排除這些未知身份的配對。其他非字串的名稱仍拒絕。
