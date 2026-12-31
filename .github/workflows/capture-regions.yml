@@ -27,8 +27,36 @@ jobs:
           python-version: '3.12'
       - name: Test
         run: python -m unittest discover -s tests -v
-      # Missing official names are stored as unknown, without dropping the rank.\n      - name: Collect regional snapshot
+      # Missing official names are stored as unknown, without dropping the rank.
+      - name: Collect regional snapshot
+        id: capture
         env:
           GH_TOKEN: ${{ github.token }}
           LADDER_REGION: ${{ matrix.region }}
         run: python collector.py collect --github --prune --skip-drift --drift-retries 1 --rescue-prefix --budget 100
+
+      - name: Publish validated regional snapshot for the stock exchange
+        if: steps.capture.outputs.captured == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LADDER_REGION: ${{ matrix.region }}
+          CAPTURE_PATH: ${{ steps.capture.outputs.capture_path }}
+        run: |
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          from export_web import export
+          output = Path("exchange-snapshot/latest.json")
+          export([os.environ["CAPTURE_PATH"]], output, limit=24)
+          data = json.loads(output.read_text(encoding="utf-8"))
+          data["region"] = os.environ["LADDER_REGION"]
+          # Do not publish standalone partial or invalid snapshots.
+          if not any(s["consistency"] == "boundary_checked_not_atomic" and len(s["ranks"]) >= min(2000, s["total"]) for s in data["snapshots"]):
+              raise SystemExit("No complete regional snapshot to publish")
+          output.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+          PY
+          tag="exchange-snapshot-${LADDER_REGION,,}"
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" --title "$LADDER_REGION exchange snapshot" --notes "Read-only validated regional Standard snapshot; automatically replaced." --prerelease
+          fi
+          gh release upload "$tag" exchange-snapshot/latest.json --clobber
