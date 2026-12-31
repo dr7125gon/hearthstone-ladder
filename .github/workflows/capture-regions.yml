@@ -27,7 +27,7 @@ jobs:
           python-version: '3.12'
       - name: Test
         run: python -m unittest discover -s tests -v
-      - name: Collect regional snapshot
+      # Missing official names are stored as unknown, without dropping the rank.\n      - name: Collect regional snapshot
         env:
           GH_TOKEN: ${{ github.token }}
           LADDER_REGION: ${{ matrix.region }}
