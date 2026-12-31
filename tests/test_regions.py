@@ -40,6 +40,17 @@ class Tests(unittest.TestCase):
                                 'rows': [{'rank': 1, 'accountid': 'example'}]},
             }
             assert c.parse_page(data, 1, 158, 2000).rows == ((1, 'example'),)
+            for missing in (None, "", "   "):
+                data['leaderboard']['rows'][0]['accountid'] = missing
+                assert c.parse_page(data, 1, 158, 2000).rows == ((1, ''),)
+            data['leaderboard']['rows'][0]['accountid'] = 123
+            try:
+                c.parse_page(data, 1, 158, 2000)
+            except c.CaptureError:
+                pass
+            else:
+                raise AssertionError('accepted unexpected name type')
+            data['leaderboard']['rows'][0]['accountid'] = 'example'
             data['region'] = 'AP'
             try:
                 c.parse_page(data, 1, 158, 2000)
