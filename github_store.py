@@ -14,8 +14,12 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-MARKER = "ap-standard-ladder-archive:v1"
-TAG = re.compile(r"ladder-data-s(\d+)")
+REGION = os.environ.get("LADDER_REGION", "AP").upper()
+if REGION not in {"AP", "EU", "US"}:
+    raise ValueError("LADDER_REGION must be AP, EU or US")
+MARKER = f"{REGION.lower()}-standard-ladder-archive:v1"
+TAG_PREFIX = "ladder-data-s" if REGION == "AP" else f"ladder-data-{REGION.lower()}-s"
+TAG = re.compile(re.escape(TAG_PREFIX) + r"(\d+)")
 KEY = re.compile(r"season/(\d+)/(\d{4}-\d{2}-\d{2})\.sqlite")
 ASSET = re.compile(r"(\d{4}-\d{2}-\d{2})--(\d{19})\.sqlite")
 MAX_DB = 100_000_000
@@ -63,7 +67,7 @@ class GitHubStore:
         req = urllib.request.Request(host + path, data=data, method=method, headers={
             "Accept": "application/octet-stream" if binary else "application/vnd.github+json",
             "X-GitHub-Api-Version": "2022-11-28",
-            "User-Agent": "AP-Standard-Ladder-Archive/0.2",
+            "User-Agent": f"{REGION}-Standard-Ladder-Archive/0.2",
             "Content-Type": "application/octet-stream" if upload else "application/json",
         })
         # A signed CDN redirect does not need our GitHub token.
@@ -89,7 +93,7 @@ class GitHubStore:
         raise GitHubError("Pagination bound exceeded")
 
     def release(self, season, create=False):
-        tag = f"ladder-data-s{season}"
+        tag = f"{TAG_PREFIX}{season}"
         try:
             r = self.request("GET", f"{self.base}/releases/tags/{tag}")
         except APIError as e:
@@ -98,7 +102,7 @@ class GitHubStore:
             if not create:
                 return None
             r = self.request("POST", f"{self.base}/releases",
-                             {"tag_name": tag, "name": f"AP Standard season {season} archive",
+                             {"tag_name": tag, "name": f"{REGION} Standard season {season} archive",
                               "body": MARKER, "prerelease": True, "draft": False})
         if r.get("tag_name") != tag or r.get("body") != MARKER or r.get("immutable") or r.get("draft"):
             raise GitHubError("Refusing to modify release not owned by collector, draft, or immutable")
