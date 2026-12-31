@@ -82,8 +82,14 @@ def parse_page(data: dict, page: int, season: int | None, limit: int) -> Page:
         expected = tuple(range(first, min(page * PAGE_SIZE, total) + 1))
         if tuple(r for r, _ in rows) != expected:
             raise RecoverableCaptureError(f"Page {page}: incomplete/noncontiguous ranks")
-        if any(not isinstance(n, str) or not n.strip() for _, n in rows):
-            raise CaptureError(f"Page {page}: invalid player name")
+        if REGION != "AP":
+            # The official regional list can include an unnamed rank. Keep its
+            # position but represent an unavailable name as the empty string.
+            # No identity should be inferred from an empty name.
+            rows = tuple((r, "" if n is None or isinstance(n, str) and not n.strip() else n)
+                         for r, n in rows)
+        if any(not isinstance(n, str) or (REGION == "AP" and not n.strip()) for _, n in rows):
+            raise CaptureError(f"Page {page}: invalid player name type or value")
         return Page(actual, seasons, total, tuple((rank, name) for rank, name in rows if rank <= limit))
     except (KeyError, TypeError, ValueError, IndexError) as e:
         raise CaptureError(f"Page {page}: malformed response: {e}") from e
@@ -447,6 +453,7 @@ def main():
             out.write(f"captured=true\ncapture_path={path}\ncapture_started={snap.started}\n")
     print(json.dumps({"region": REGION, "season": snap.season, "retained_seasons": list(snap.seasons[:2]),
                       "source_total": snap.total, "tracked": len(snap.names),
+                      "unnamed_ranks": sum(not n.strip() for n in snap.names),
                       "started_utc": snap.started, "finished_utc": snap.finished,
                       "requests": snap.requests, "path": str(path),
                       "consistency": snap.consistency}, ensure_ascii=False))
