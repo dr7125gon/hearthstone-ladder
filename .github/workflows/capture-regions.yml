@@ -4,7 +4,8 @@ on:
     branches: [main]
     paths: ['.github/workflows/capture-regions.yml']
   schedule:
-    - cron: '1,6,11,16,21,26,31,36,41,46,51,56 * * * *'
+    # Capture at five-minute boundaries; the exchange pulls one minute later.
+    - cron: '*/5 * * * *'
   workflow_dispatch:
 permissions:
   contents: write
@@ -54,6 +55,7 @@ jobs:
           if not any(s["consistency"] == "boundary_checked_not_atomic" and len(s["ranks"]) >= min(2000, s["total"]) for s in data["snapshots"]):
               raise SystemExit("No complete regional snapshot to publish")
           output.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+          print(f"Published {data['region']} snapshot through {data['snapshots'][-1]['end']}")
           PY
           tag="exchange-snapshot-${LADDER_REGION,,}"
           if ! gh release view "$tag" >/dev/null 2>&1; then
