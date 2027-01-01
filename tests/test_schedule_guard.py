@@ -27,3 +27,10 @@ class GuardTest(unittest.TestCase):
         step={"started_at":"2026-12-28T12:00:00Z"}
         self.assertTrue(too_recent(step,datetime(2026,12,28,12,3,59,tzinfo=timezone.utc)))
         self.assertFalse(too_recent(step,datetime(2026,12,28,12,4,0,tzinfo=timezone.utc)))
+
+    def test_regional_guard_does_not_use_other_region(self):
+        runs = [{"id": 9, "status": "completed"}]
+        jobs = [{"name": "capture (EU)", "steps": [{"name": "Collect regional snapshot", "conclusion": "success", "started_at": "2026-12-28T12:03:00Z"}]},
+                {"name": "capture (US)", "steps": [{"name": "Collect regional snapshot", "conclusion": "failure", "started_at": "2026-12-28T12:00:00Z"}]}]
+        self.assertFalse(decision(runs, lambda _: jobs, 10, NOW, region="EU"))
+        self.assertTrue(decision(runs, lambda _: jobs, 10, NOW, region="US"))
