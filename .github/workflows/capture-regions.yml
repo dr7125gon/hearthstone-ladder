@@ -7,8 +7,14 @@ on:
     # Capture at five-minute boundaries; the exchange pulls one minute later.
     - cron: '*/5 * * * *'
   workflow_dispatch:
+    inputs:
+      automatic:
+        description: 'External scheduler (deduplicates automatic capture)'
+        type: boolean
+        default: false
 permissions:
   contents: write
+  actions: read
 jobs:
   capture:
     if: vars.LADDER_EXTRA_REGIONS_ENABLED != 'false'
@@ -28,9 +34,17 @@ jobs:
           python-version: '3.12'
       - name: Test
         run: python -m unittest discover -s tests -v
+      - name: Guard regional automatic collection
+        id: guard
+        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.automatic)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LADDER_REGION: ${{ matrix.region }}
+        run: python schedule_guard.py
       # Missing official names are stored as unknown, without dropping the rank.
       - name: Collect regional snapshot
         id: capture
+        if: steps.guard.outcome == 'skipped' || steps.guard.outputs.collect == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           LADDER_REGION: ${{ matrix.region }}
