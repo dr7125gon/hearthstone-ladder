@@ -17,3 +17,5 @@
 若擷取失敗，下個排程仍會自動執行，不因上一輪失敗、取消或逾時永久暫停。兩端仍保留重疊及四分鐘內重複執行的保護。若使用手動貼入 Worker 的方式，GitHub 更新後須重新貼入 worker.js 並 Deploy，不必重設 Secret 或 Cron。
 Token 即將過期時須更新 Worker Secret。可移除 Cron Trigger 暫停外部排程。
 GitHub 仍可能有 runner 排隊或擷取本身失敗；本配置不承諾精準五分鐘。
+
+2027-01-01：同一個 Worker 每五分鐘獨立觸發 AP 工作流與 EU/US 矩陣工作流；兩組觸發失敗彼此隔離，各地區追加獨立快照。GitHub 原生排程仍保留為備援；兩個工作流皆有四分鐘重複擷取保護。原 Token 與 Cron 不需重建。
