@@ -1,8 +1,10 @@
 // Cloudflare Workers: only call GitHub's Actions API, never Blizzard directly.
 // Add GITHUB_TOKEN as an encrypted Worker Secret, not in source code.
-const api = "https://api.github.com/repos/dr7125gon/hearthstone-ladder/actions/workflows/capture.yml";
-export async function trigger(env, request = fetch, now = Date.now()) {
+const base = "https://api.github.com/repos/dr7125gon/hearthstone-ladder/actions/workflows/";
+export async function trigger(env, request = fetch, now = Date.now(), workflow = "capture.yml") {
   if (!env.GITHUB_TOKEN) throw Error("GITHUB_TOKEN secret is not configured");
+  if (!["capture.yml", "capture-regions.yml"].includes(workflow)) throw Error("Unknown workflow");
+  const api = base + workflow;
   const headers = {
     "Authorization": "Bearer " + env.GITHUB_TOKEN,
     "Accept": "application/vnd.github+json",
@@ -13,10 +15,13 @@ export async function trigger(env, request = fetch, now = Date.now()) {
   if (!recent.ok) throw Error("GitHub run lookup failed: HTTP " + recent.status);
   const {workflow_runs: runs} = await recent.json();
   if (!Array.isArray(runs)) throw Error("GitHub returned invalid run history");
-  if (runs.some(r => r.status !== "completed")) return "skip: capture already queued or running";
-  // A failed run never disables future scheduled attempts.
-  // Allow 5-minute capture starts; avoid dispatching twice in the same short interval.
-  const lastStart = Date.parse(runs[0]?.run_started_at || runs[0]?.created_at || "");
+  // A stale queued/running record cannot permanently block new attempts.
+  // GitHub workflow/job concurrency remains the final overlap guard.
+  const started = r => Date.parse(r?.run_started_at || r?.created_at || "");
+  if (runs.some(r => r.status !== "completed" && (!Number.isFinite(started(r)) || now - started(r) < 900000))) {
+    return "skip: capture already queued or running";
+  }
+  const lastStart = started(runs[0]);
   if (Number.isFinite(lastStart) && now - lastStart < 240000) return "skip: recent capture";
   const response = await request(api + "/dispatches", {
     method: "POST", headers: {...headers, "Content-Type":"application/json"},
@@ -25,9 +30,17 @@ export async function trigger(env, request = fetch, now = Date.now()) {
   if (!response.ok) throw Error("GitHub dispatch failed: HTTP " + response.status);
   return "capture dispatched";
 }
+export async function triggerAll(env, request = fetch, now = Date.now()) {
+  const workflows = ["capture.yml", "capture-regions.yml"];
+  const results = await Promise.allSettled(workflows.map(w => trigger(env, request, now, w)));
+  return Object.fromEntries(results.map((r, i) => [workflows[i],
+    r.status === "fulfilled" ? r.value : "error: " + r.reason.message]));
+}
 export default {
   async scheduled(event, env) {
-    console.log(await trigger(env));
+    const results = await triggerAll(env);
+    console.log(JSON.stringify(results));
+    if (Object.values(results).some(r => r.startsWith("error:"))) throw Error("One or more ladder dispatches failed");
   },
   async fetch() {
     return new Response("Scheduler only", {status:404});
